@@ -1,3 +1,4 @@
+from collections import Counter
 import logging
 import re
 
@@ -29,6 +30,32 @@ def _clean_page_text(text: str) -> str:
     return "\n".join(line for line in lines if line)
 
 
+def _remove_repeated_lines(pages: list[dict]) -> list[dict]:
+    """Remove lines appearing on more than half of the pages and at least 3 pages."""
+    total_pages = len(pages)
+    line_counts = Counter()
+    for page in pages:
+        unique_lines = set(page["text"].splitlines())
+        line_counts.update(unique_lines)
+
+    repeated_lines = {
+        line
+        for line, count in line_counts.items()
+        if count >= 3 and count > total_pages / 2
+    }
+    if not repeated_lines:
+        return pages
+
+    cleaned_pages = []
+    for page in pages:
+        kept_lines = [
+            line for line in page["text"].splitlines()
+            if line not in repeated_lines
+        ]
+        cleaned_pages.append({"page": page["page"], "text": "\n".join(kept_lines)})
+    return cleaned_pages
+
+
 @app.get("/health")
 def health():
     return {"status": "ok"}
@@ -56,6 +83,8 @@ def upload(file: UploadFile = File(...)):
         for index, page in enumerate(doc, start=1):
             text = _clean_page_text(page.get_text("text", sort=True))
             pages.append({"page": index, "text": text})
+
+    pages = _remove_repeated_lines(pages)
 
     pages_without_text = []
     for page in pages:
