@@ -3,6 +3,10 @@ import chromadb
 CHROMA_PATH = "./chroma_data"
 COLLECTION_NAME = "documents"
 
+
+class NoDocumentsError(Exception):
+    pass
+
 _client = chromadb.PersistentClient(path=CHROMA_PATH)
 _collection = _client.get_or_create_collection(
     name=COLLECTION_NAME,
@@ -37,7 +41,7 @@ def search_chunks(user_id: str, question: str, top_k: int = 4) -> list[dict]:
     existing = _collection.get(where={"user_id": user_id}, include=[])
     stored_count = len(existing["ids"])
     if stored_count == 0:
-        raise LookupError("No documents stored yet. Please upload a PDF first.")
+        raise NoDocumentsError("No documents stored yet. Please upload a PDF first.")
 
     results = _collection.query(
         query_texts=[question],
