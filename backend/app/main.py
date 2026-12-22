@@ -3,6 +3,7 @@ from fastapi import FastAPI, File, HTTPException, UploadFile
 from pydantic import BaseModel, Field
 
 from .chunking import chunk_pages
+from .rag import build_rag_prompt
 from .vector_store import search_chunks, store_chunks
 
 MAX_FILE_SIZE = 10 * 1024 * 1024  # 10 MB
@@ -41,7 +42,7 @@ async def upload(file: UploadFile = File(...)):
 
         pages = []
         for index, page in enumerate(doc, start=1):
-            text = page.get_text().strip()
+            text = page.get_text("text", sort=True).replace("\u0000", "").strip()
             pages.append({"page": index, "text": text})
 
     if not any(page["text"] for page in pages):
@@ -56,8 +57,7 @@ async def upload(file: UploadFile = File(...)):
     return {"filename": file.filename, "chunks": chunks}
 
 
-@app.post("/search")
-def search(payload: SearchRequest):
+def _run_search(payload: SearchRequest) -> tuple[str, list[dict]]:
     question = payload.question.strip()
     if not question:
         raise HTTPException(status_code=400, detail="Question cannot be empty.")
@@ -69,4 +69,17 @@ def search(payload: SearchRequest):
     except Exception as exc:
         raise HTTPException(status_code=500, detail=f"Search failed: {exc}")
 
+    return question, results
+
+
+@app.post("/search")
+def search(payload: SearchRequest):
+    _, results = _run_search(payload)
     return {"results": results}
+
+
+@app.post("/ask/preview")
+def ask_preview(payload: SearchRequest):
+    question, results = _run_search(payload)
+    prompt, sources = build_rag_prompt(question=question, chunks=results)
+    return {"prompt": prompt, "sources": sources}
