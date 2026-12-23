@@ -61,7 +61,7 @@ export default function App() {
           {loading ? "Asking..." : "Ask"}
         </button>
       </form>
-
+      {loading && <p>Searching your documents...</p>}
       {error && (
         <p className="error" role="alert">
           {error}
