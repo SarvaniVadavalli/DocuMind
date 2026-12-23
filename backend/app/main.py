@@ -2,7 +2,7 @@ from collections import Counter
 import logging
 import re
 
-import fitz
+import pymupdf
 from fastapi import FastAPI, File, HTTPException, UploadFile
 from pydantic import BaseModel, Field
 
@@ -72,7 +72,7 @@ def upload(file: UploadFile = File(...)):
         raise HTTPException(status_code=413, detail="File too large. Maximum size is 10 MB.")
 
     try:
-        doc = fitz.open(stream=contents, filetype="pdf")
+        doc = pymupdf.open(stream=contents, filetype="pdf")
     except Exception:
         raise HTTPException(status_code=400, detail="Invalid or corrupt PDF file.")
 
@@ -138,6 +138,31 @@ def ask_preview(payload: SearchRequest):
     return {"prompt": prompt, "sources": sources}
 
 
+def _filter_cited_sources(answer: str, sources: list[dict]) -> tuple[str, list[dict]]:
+    """Keep only valid cited labels in answer and return their matching sources."""
+    source_by_label = {source["label"]: source for source in sources}
+    cited_sources = []
+    seen = set()
+
+    def _replace_match(match: re.Match) -> str:
+        labels = re.findall(r"S\d+", match.group(1))
+        kept = []
+        for label in labels:
+            if label in source_by_label:
+                kept.append(label)
+                if label not in seen:
+                    seen.add(label)
+                    cited_sources.append(source_by_label[label])
+        if not kept:
+            return ""
+        return "[" + ", ".join(kept) + "]"
+
+    cleaned_answer = re.sub(r"\[(S\d+(?:\s*,\s*S\d+)*)\]", _replace_match, answer)
+    cleaned_answer = re.sub(r" +([.,;:!?])", r"\1", cleaned_answer)
+    cleaned_answer = re.sub(r" {2,}", " ", cleaned_answer).strip()
+    return cleaned_answer, cited_sources
+
+
 @app.post("/ask")
 def ask(payload: SearchRequest):
     question, results = _run_search(payload)
@@ -147,4 +172,5 @@ def ask(payload: SearchRequest):
     except Exception:
         logger.exception("LLM call failed")
         raise HTTPException(status_code=502, detail="Failed to generate answer.")
-    return {"answer": answer, "sources": sources}
+    answer, cited_sources = _filter_cited_sources(answer, sources)
+    return {"answer": answer, "sources": cited_sources}
