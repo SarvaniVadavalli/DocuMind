@@ -1,21 +1,21 @@
 # DocuMind
 
-A document Q&A app using Retrieval-Augmented Generation (RAG).
-The goal: upload PDFs, ask questions and get answers with filename and page citations.
+A document Q&A app using Retrieval-Augmented Generation (RAG). Upload PDFs, ask questions and get answers with filename and page citations.
 
 ## Status
 Work in progress.
+
 - [x] FastAPI health check
 - [x] PDF text extraction
 - [x] Page-wise chunking with overlap
 - [x] Embeddings and search
-- [ ] Grounded answers with citations
+- [x] Grounded answers with citations
 - [ ] React chat UI
 - [ ] Login and per-user data
 
 ## Tech stack
-Current: Python, FastAPI, PyMuPDF, ChromaDB
-Planned: an LLM API, React, MongoDB, JWT
+Current: Python, FastAPI, PyMuPDF, ChromaDB, Groq API  
+Planned: React, MongoDB, JWT
 
 ## Run the backend (Windows PowerShell)
 ```powershell
@@ -23,11 +23,25 @@ cd backend
 python -m venv .venv
 .venv\Scripts\Activate.ps1
 pip install -r requirements.txt
+```
+
+Create `backend/.env`:
+
+```
+GROQ_API_KEY=your_key_here
+GROQ_MODEL=openai/gpt-oss-20b
+```
+
+Then start the server:
+
+```powershell
 uvicorn app.main:app --reload
 ```
 
-Then open http://127.0.0.1:8000/docs
+Open http://127.0.0.1:8000/docs
 
 ## Limitations
-- Scanned (image-only) PDFs are not supported.
-- No login/authentication yet (uses a single local user), so run it locally only.
+- Text inside images and scanned pages is not read (no OCR).
+- Questions and retrieved document text are sent to Groq.
+- Answers can be wrong, so check the cited pages.
+- No login yet (single local user), so run it locally only.
