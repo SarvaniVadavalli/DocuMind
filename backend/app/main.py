@@ -7,6 +7,7 @@ from fastapi import FastAPI, File, HTTPException, UploadFile
 from pydantic import BaseModel, Field
 
 from .chunking import chunk_pages
+from .llm import generate_answer
 from .rag import build_rag_prompt
 from .vector_store import NoDocumentsError, search_chunks, store_chunks
 
@@ -135,3 +136,15 @@ def ask_preview(payload: SearchRequest):
     question, results = _run_search(payload)
     prompt, sources = build_rag_prompt(question=question, chunks=results)
     return {"prompt": prompt, "sources": sources}
+
+
+@app.post("/ask")
+def ask(payload: SearchRequest):
+    question, results = _run_search(payload)
+    prompt, sources = build_rag_prompt(question=question, chunks=results)
+    try:
+        answer = generate_answer(prompt)
+    except Exception:
+        logger.exception("LLM call failed")
+        raise HTTPException(status_code=502, detail="Failed to generate answer.")
+    return {"answer": answer, "sources": sources}
