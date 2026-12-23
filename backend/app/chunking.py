@@ -5,6 +5,13 @@ def chunk_pages(
     overlap: int = 200,
 ) -> list[dict]:
     """Split each page's text into overlapping chunks without crossing page boundaries."""
+    if chunk_size <= 0:
+        raise ValueError("chunk_size must be greater than 0.")
+    if overlap < 0:
+        raise ValueError("overlap must be 0 or greater.")
+    if overlap >= chunk_size:
+        raise ValueError("overlap must be smaller than chunk_size.")
+
     step = chunk_size - overlap
     chunks = []
 
