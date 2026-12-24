@@ -1,4 +1,5 @@
 import { useState } from "react";
+import Upload from "./Upload.jsx";
 
 export default function App() {
   const [question, setQuestion] = useState("");
@@ -48,6 +49,8 @@ export default function App() {
     <main className="container">
       <h1>DocuMind</h1>
       <p className="subtitle">Ask a question about your uploaded PDFs.</p>
+
+      <Upload />
 
       <form className="ask-form" onSubmit={handleSubmit}>
         <input
