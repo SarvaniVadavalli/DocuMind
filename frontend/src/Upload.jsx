@@ -1,6 +1,7 @@
 import { useState } from "react";
+import { authFetch, getErrorMessage } from "./api.js";
 
-export default function Upload() {
+export default function Upload({ onUnauthorized }) {
   const [file, setFile] = useState(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
@@ -25,19 +26,22 @@ export default function Upload() {
     formData.append("file", file);
 
     try {
-      const response = await fetch("/api/upload", {
+      const response = await authFetch("/api/upload", {
         method: "POST",
         body: formData,
       });
 
+      if (response.status === 401) {
+        onUnauthorized();
+        return;
+      }
+
       const data = await response.json().catch(() => null);
 
       if (!response.ok) {
-        const message =
-          data && typeof data.detail === "string"
-            ? data.detail
-            : `Upload failed with status ${response.status}.`;
-        setError(message);
+        setError(
+          getErrorMessage(data, `Upload failed with status ${response.status}.`)
+        );
         return;
       }
 
