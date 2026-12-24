@@ -19,27 +19,17 @@ def generate_answer(prompt: str) -> str:
     if not model:
         raise RuntimeError("GROQ_MODEL is missing from environment.")
 
-    try:
-        response = httpx.post(
-            GROQ_API_URL,
-            headers={"Authorization": f"Bearer {api_key}"},
-            json={
-                "model": model,
-                "messages": [{"role": "user", "content": prompt}],
-                "temperature": 0,
-            },
-            timeout=30.0,
-        )
-        response.raise_for_status()
-    except httpx.TimeoutException as exc:
-        raise RuntimeError("LLM request timed out.") from exc
-    except httpx.RequestError as exc:
-        raise RuntimeError("Network error while calling LLM.") from exc
-    except httpx.HTTPStatusError as exc:
-        status = exc.response.status_code
-        if status == 429:
-            raise RuntimeError("LLM rate limit exceeded (HTTP 429).") from exc
-        raise RuntimeError(f"LLM API returned HTTP {status}.") from exc
+    response = httpx.post(
+        GROQ_API_URL,
+        headers={"Authorization": f"Bearer {api_key}"},
+        json={
+            "model": model,
+            "messages": [{"role": "user", "content": prompt}],
+            "temperature": 0,
+        },
+        timeout=30.0,
+    )
+    response.raise_for_status()
 
     try:
         data = response.json()

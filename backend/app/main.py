@@ -2,6 +2,7 @@ from collections import Counter
 import logging
 import re
 
+import httpx
 import pymupdf
 from fastapi import FastAPI, File, HTTPException, UploadFile
 from pydantic import BaseModel, Field
@@ -169,6 +170,17 @@ def ask(payload: SearchRequest):
     prompt, sources = build_rag_prompt(question=question, chunks=results)
     try:
         answer = generate_answer(prompt)
+    except httpx.TimeoutException:
+        logger.exception("LLM request timed out")
+        raise HTTPException(status_code=504, detail="The answer service timed out. Please try again.")
+    except httpx.RequestError:
+        logger.exception("LLM connection failed")
+        raise HTTPException(status_code=503, detail="Could not reach the answer service. Please try again.")
+    except httpx.HTTPStatusError as exc:
+        logger.exception("LLM API returned an error")
+        if exc.response.status_code == 429:
+            raise HTTPException(status_code=503, detail="The answer service is busy. Please try again shortly.")
+        raise HTTPException(status_code=502, detail="Failed to generate answer.")
     except Exception:
         logger.exception("LLM call failed")
         raise HTTPException(status_code=502, detail="Failed to generate answer.")
