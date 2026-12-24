@@ -8,6 +8,7 @@ from fastapi import FastAPI, File, HTTPException, UploadFile
 from pydantic import BaseModel, Field
 
 from .chunking import chunk_pages
+from .db import ping_db
 from .llm import generate_answer
 from .rag import build_rag_prompt
 from .vector_store import NoDocumentsError, search_chunks, store_chunks
@@ -60,6 +61,16 @@ def _remove_repeated_lines(pages: list[dict]) -> list[dict]:
 
 @app.get("/health")
 def health():
+    return {"status": "ok"}
+
+
+@app.get("/health/db")
+def health_db():
+    try:
+        ping_db()
+    except Exception:
+        logger.exception("Database health check failed")
+        raise HTTPException(status_code=503, detail="Database unavailable.")
     return {"status": "ok"}
 
 
