@@ -8,3 +8,4 @@ python-dotenv
 pymongo
 pwdlib[argon2]
 email-validator
+pyjwt
