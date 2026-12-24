@@ -7,6 +7,7 @@ import pymupdf
 from fastapi import FastAPI, File, HTTPException, UploadFile
 from pydantic import BaseModel, Field
 
+from .auth import router as auth_router
 from .chunking import chunk_pages
 from .db import ping_db
 from .llm import generate_answer
@@ -19,6 +20,7 @@ MAX_FILE_SIZE = 10 * 1024 * 1024  # 10 MB
 USER_ID = "local_user"
 
 app = FastAPI()
+app.include_router(auth_router)
 
 
 class SearchRequest(BaseModel):

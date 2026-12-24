@@ -7,6 +7,7 @@ from pymongo import MongoClient
 load_dotenv(Path(__file__).resolve().parent.parent / ".env")
 
 _client: MongoClient | None = None
+_indexes_ready = False
 
 
 def get_database():
@@ -28,3 +29,13 @@ def get_database():
 def ping_db() -> None:
     """Ping MongoDB to verify that the database connection works."""
     get_database().command("ping")
+
+
+def get_users_collection():
+    """Return the users collection, ensuring a unique index on email."""
+    global _indexes_ready
+    users = get_database()["users"]
+    if not _indexes_ready:
+        users.create_index("email", unique=True)
+        _indexes_ready = True
+    return users
