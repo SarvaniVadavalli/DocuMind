@@ -1,21 +1,15 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { authFetch, getErrorMessage } from "./api.js";
 
 export default function Upload({ onUnauthorized }) {
-  const [file, setFile] = useState(null);
+  const fileInputRef = useRef(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [result, setResult] = useState(null);
 
-  function handleFileChange(event) {
-    const selected = event.target.files?.[0] ?? null;
-    setFile(selected);
-    setError("");
-    setResult(null);
-  }
-
-  async function handleSubmit(event) {
-    event.preventDefault();
+  async function handleFileChange(event) {
+    const file = event.target.files?.[0] ?? null;
+    event.target.value = "";
     if (!file || loading) return;
 
     setLoading(true);
@@ -60,38 +54,50 @@ export default function Upload({ onUnauthorized }) {
   }
 
   return (
-    <section className="upload-section">
-      <form className="upload-form" onSubmit={handleSubmit}>
-        <input
-          type="file"
-          accept=".pdf"
-          onChange={handleFileChange}
-          aria-label="PDF file"
-        />
-        <button type="submit" disabled={loading || !file}>
-          {loading ? "Uploading..." : "Upload"}
-        </button>
-      </form>
+    <div className="upload-inline">
+      <input
+        ref={fileInputRef}
+        type="file"
+        accept=".pdf"
+        onChange={handleFileChange}
+        className="sr-only"
+        aria-label="Attach PDF"
+      />
 
-      {loading && <p>Uploading...</p>}
+      <button
+        type="button"
+        className="attach-btn"
+        onClick={() => fileInputRef.current?.click()}
+        disabled={loading}
+        title="Attach PDF"
+        aria-label="Attach PDF"
+      >
+        {loading ? "Uploading..." : "+ PDF"}
+      </button>
 
-      {error && (
-        <p className="error" role="alert">
-          {error}
-        </p>
-      )}
-
-      {result && (
-        <div className="upload-success">
-          Uploaded <strong>{result.filename}</strong> ({result.chunkCount}{" "}
-          {result.chunkCount === 1 ? "chunk" : "chunks"} indexed).
-          {result.pagesWithoutText.length > 0 && (
-            <p className="upload-note">
-              Pages without text: {result.pagesWithoutText.join(", ")}
-            </p>
+      {(loading || error || result) && (
+        <div className="upload-feedback" aria-live="polite">
+          {loading && <span className="status-text">Uploading...</span>}
+          {error && (
+            <span className="error-inline" role="alert">
+              {error}
+            </span>
+          )}
+          {result && (
+            <span className="success-inline">
+              Uploaded <strong>{result.filename}</strong> ({result.chunkCount}{" "}
+              {result.chunkCount === 1 ? "chunk" : "chunks"} indexed).
+              {result.pagesWithoutText.length > 0 && (
+                <span className="warning-inline">
+                  {" "}
+                  Warning: pages without text:{" "}
+                  {result.pagesWithoutText.join(", ")}.
+                </span>
+              )}
+            </span>
           )}
         </div>
       )}
-    </section>
+    </div>
   );
 }

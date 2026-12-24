@@ -1,6 +1,7 @@
 from collections import Counter
 import logging
 import re
+from typing import Literal
 
 import httpx
 import pymupdf
@@ -11,7 +12,7 @@ from .auth import get_current_user, router as auth_router
 from .chunking import chunk_pages
 from .db import ping_db
 from .llm import generate_answer
-from .rag import build_rag_prompt
+from .rag import build_rag_prompt, build_rewrite_prompt
 from .vector_store import NoDocumentsError, search_chunks, store_chunks
 
 logger = logging.getLogger(__name__)
@@ -25,6 +26,15 @@ app.include_router(auth_router)
 class SearchRequest(BaseModel):
     question: str
     top_k: int = Field(default=4, ge=1, le=10)
+
+
+class HistoryMessage(BaseModel):
+    role: Literal["user", "assistant"]
+    content: str = Field(min_length=1, max_length=2000)
+
+
+class AskRequest(SearchRequest):
+    history: list[HistoryMessage] = Field(default_factory=list, max_length=4)
 
 
 def _clean_page_text(text: str) -> str:
@@ -187,11 +197,30 @@ def _filter_cited_sources(answer: str, sources: list[dict]) -> tuple[str, list[d
 
 @app.post("/ask")
 def ask(
-    payload: SearchRequest,
+    payload: AskRequest,
     current_user: dict = Depends(get_current_user),
 ):
+    original_question = payload.question.strip()
+    if not original_question:
+        raise HTTPException(status_code=400, detail="Question cannot be empty.")
+
+    search_question = original_question
+    if payload.history:
+        rewrite_prompt = build_rewrite_prompt(
+            question=original_question,
+            history=[item.model_dump() for item in payload.history],
+        )
+        try:
+            rewritten = generate_answer(rewrite_prompt).strip()
+            if rewritten:
+                search_question = rewritten
+            logger.info("Rewritten question: %s", search_question)
+        except Exception:
+            logger.warning("Question rewrite failed; using original question", exc_info=True)
+
+    search_payload = SearchRequest(question=search_question, top_k=payload.top_k)
     try:
-        question, results = _run_search(payload, current_user["id"])
+        question, results = _run_search(search_payload, current_user["id"])
     except HTTPException as exc:
         if exc.status_code == 404:
             return {"answer": "I don't know", "sources": []}

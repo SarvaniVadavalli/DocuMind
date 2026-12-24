@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import ReactMarkdown from "react-markdown";
 import {
   authFetch,
   clearToken,
@@ -12,10 +13,14 @@ import Upload from "./Upload.jsx";
 export default function App() {
   const [token, setTokenState] = useState(() => getToken());
   const [question, setQuestion] = useState("");
-  const [answer, setAnswer] = useState("");
-  const [sources, setSources] = useState([]);
+  const [messages, setMessages] = useState([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+  const messagesEndRef = useRef(null);
+
+  useEffect(() => {
+    messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
+  }, [messages, loading]);
 
   function handleLogin(accessToken) {
     setToken(accessToken);
@@ -26,8 +31,7 @@ export default function App() {
     clearToken();
     setTokenState("");
     setQuestion("");
-    setAnswer("");
-    setSources([]);
+    setMessages([]);
     setLoading(false);
     setError("");
   }
@@ -37,16 +41,24 @@ export default function App() {
     const trimmed = question.trim();
     if (!trimmed || loading) return;
 
+    const history = messages.slice(-4).map((msg) => ({
+      role: msg.role,
+      content: msg.text,
+    }));
+
+    setMessages((prev) => [
+      ...prev,
+      { id: Date.now() + "-user", role: "user", text: trimmed },
+    ]);
+    setQuestion("");
     setLoading(true);
     setError("");
-    setAnswer("");
-    setSources([]);
 
     try {
       const response = await authFetch("/api/ask", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ question: trimmed }),
+        body: JSON.stringify({ question: trimmed, history }),
       });
 
       if (response.status === 401) {
@@ -63,8 +75,15 @@ export default function App() {
         return;
       }
 
-      setAnswer(data?.answer ?? "");
-      setSources(Array.isArray(data?.sources) ? data.sources : []);
+      setMessages((prev) => [
+        ...prev,
+        {
+          id: Date.now() + "-assistant",
+          role: "assistant",
+          text: data?.answer ?? "",
+          sources: Array.isArray(data?.sources) ? data.sources : [],
+        },
+      ]);
     } catch {
       setError("Network error: could not reach the server.");
     } finally {
@@ -73,65 +92,94 @@ export default function App() {
   }
 
   return (
-    <main className="container">
-      <div className="header-row">
-        <div>
-          <h1>DocuMind</h1>
-          <p className="subtitle">Ask a question about your uploaded PDFs.</p>
+    <div className="app-shell">
+      <header className="top-bar">
+        <div className="top-bar-inner">
+          <span className="brand">DocuMind</span>
+          {token && (
+            <button type="button" className="logout-btn" onClick={handleLogout}>
+              Logout
+            </button>
+          )}
         </div>
-        {token && (
-          <button type="button" className="logout-btn" onClick={handleLogout}>
-            Logout
-          </button>
-        )}
-      </div>
+      </header>
 
       {!token ? (
-        <Auth onLogin={handleLogin} />
+        <main className="auth-page">
+          <Auth onLogin={handleLogin} />
+        </main>
       ) : (
-        <>
-          <Upload onUnauthorized={handleLogout} />
+        <main className="chat-layout">
+          <div className="message-list">
+            {messages.length === 0 && !loading ? (
+              <div className="empty-state">
+                <p>Upload a PDF, then ask a question about it</p>
+              </div>
+            ) : (
+              messages.map((msg) =>
+                msg.role === "user" ? (
+                  <div key={msg.id} className="msg-row msg-row-user">
+                    <div className="user-bubble">{msg.text}</div>
+                  </div>
+                ) : (
+                  <div key={msg.id} className="msg-row msg-row-assistant">
+                    <div className="assistant-text">
+                      <ReactMarkdown>{msg.text}</ReactMarkdown>
+                    </div>
+                    {msg.sources?.length > 0 && (
+                      <div className="source-chips">
+                        {msg.sources.map((source, idx) => (
+                          <span
+                            key={`${msg.id}-${source.label}-${idx}`}
+                            className="source-chip"
+                          >
+                            {source.label}: {source.filename}, page {source.page}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )
+              )
+            )}
 
-          <form className="ask-form" onSubmit={handleSubmit}>
-            <input
-              type="text"
-              value={question}
-              onChange={(e) => setQuestion(e.target.value)}
-              placeholder="Ask a question..."
-              aria-label="Question"
-            />
-            <button type="submit" disabled={loading || !question.trim()}>
-              {loading ? "Asking..." : "Ask"}
-            </button>
-          </form>
-          {loading && <p>Searching your documents...</p>}
-          {error && (
-            <p className="error" role="alert">
-              {error}
-            </p>
-          )}
+            {loading && (
+              <div className="msg-row msg-row-assistant">
+                <p className="thinking-text">Thinking...</p>
+              </div>
+            )}
 
-          {answer && (
-            <section className="result">
-              <h2>Answer</h2>
-              <p className="answer">{answer}</p>
+            {error && (
+              <p className="error" role="alert">
+                {error}
+              </p>
+            )}
 
-              {sources.length > 0 && (
-                <div className="sources">
-                  <h3>Sources</h3>
-                  <ul>
-                    {sources.map((source) => (
-                      <li key={`${source.label}-${source.filename}-${source.page}`}>
-                        [{source.label}] {source.filename} — Page {source.page}
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              )}
-            </section>
-          )}
-        </>
+            <div ref={messagesEndRef} />
+          </div>
+
+          <div className="composer-wrap">
+            <form className="composer" onSubmit={handleSubmit}>
+              <Upload onUnauthorized={handleLogout} />
+              <input
+                type="text"
+                className="composer-input"
+                value={question}
+                onChange={(e) => setQuestion(e.target.value)}
+                placeholder="Ask a question..."
+                aria-label="Question"
+              />
+              <button
+                type="submit"
+                className="send-btn"
+                disabled={loading || !question.trim()}
+              >
+                Send
+              </button>
+            </form>
+          </div>
+        </main>
       )}
-    </main>
+    </div>
   );
 }
