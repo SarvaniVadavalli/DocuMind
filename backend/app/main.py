@@ -4,10 +4,10 @@ import re
 
 import httpx
 import pymupdf
-from fastapi import FastAPI, File, HTTPException, UploadFile
+from fastapi import Depends, FastAPI, File, HTTPException, UploadFile
 from pydantic import BaseModel, Field
 
-from .auth import router as auth_router
+from .auth import get_current_user, router as auth_router
 from .chunking import chunk_pages
 from .db import ping_db
 from .llm import generate_answer
@@ -17,7 +17,6 @@ from .vector_store import NoDocumentsError, search_chunks, store_chunks
 logger = logging.getLogger(__name__)
 
 MAX_FILE_SIZE = 10 * 1024 * 1024  # 10 MB
-USER_ID = "local_user"
 
 app = FastAPI()
 app.include_router(auth_router)
@@ -77,7 +76,10 @@ def health_db():
 
 
 @app.post("/upload")
-def upload(file: UploadFile = File(...)):
+def upload(
+    file: UploadFile = File(...),
+    current_user: dict = Depends(get_current_user),
+):
     if not file.filename or not file.filename.lower().endswith(".pdf"):
         raise HTTPException(status_code=400, detail="Only PDF files are allowed.")
 
@@ -111,7 +113,7 @@ def upload(file: UploadFile = File(...)):
 
     chunks = chunk_pages(file.filename, pages)
     try:
-        store_chunks(user_id=USER_ID, filename=file.filename, chunks=chunks)
+        store_chunks(user_id=current_user["id"], filename=file.filename, chunks=chunks)
     except Exception:
         logger.exception("Failed to store document chunks")
         raise HTTPException(status_code=500, detail="Failed to store document chunks.")
@@ -123,13 +125,13 @@ def upload(file: UploadFile = File(...)):
     }
 
 
-def _run_search(payload: SearchRequest) -> tuple[str, list[dict]]:
+def _run_search(payload: SearchRequest, user_id: str) -> tuple[str, list[dict]]:
     question = payload.question.strip()
     if not question:
         raise HTTPException(status_code=400, detail="Question cannot be empty.")
 
     try:
-        results = search_chunks(user_id=USER_ID, question=question, top_k=payload.top_k)
+        results = search_chunks(user_id=user_id, question=question, top_k=payload.top_k)
     except NoDocumentsError as exc:
         raise HTTPException(status_code=404, detail=str(exc))
     except Exception:
@@ -140,14 +142,20 @@ def _run_search(payload: SearchRequest) -> tuple[str, list[dict]]:
 
 
 @app.post("/search")
-def search(payload: SearchRequest):
-    _, results = _run_search(payload)
+def search(
+    payload: SearchRequest,
+    current_user: dict = Depends(get_current_user),
+):
+    _, results = _run_search(payload, current_user["id"])
     return {"results": results}
 
 
 @app.post("/ask/preview")
-def ask_preview(payload: SearchRequest):
-    question, results = _run_search(payload)
+def ask_preview(
+    payload: SearchRequest,
+    current_user: dict = Depends(get_current_user),
+):
+    question, results = _run_search(payload, current_user["id"])
     prompt, sources = build_rag_prompt(question=question, chunks=results)
     return {"prompt": prompt, "sources": sources}
 
@@ -178,8 +186,18 @@ def _filter_cited_sources(answer: str, sources: list[dict]) -> tuple[str, list[d
 
 
 @app.post("/ask")
-def ask(payload: SearchRequest):
-    question, results = _run_search(payload)
+def ask(
+    payload: SearchRequest,
+    current_user: dict = Depends(get_current_user),
+):
+    try:
+        question, results = _run_search(payload, current_user["id"])
+    except HTTPException as exc:
+        if exc.status_code == 404:
+            return {"answer": "I don't know", "sources": []}
+        raise
+    if not results:
+        return {"answer": "I don't know", "sources": []}
     prompt, sources = build_rag_prompt(question=question, chunks=results)
     try:
         answer = generate_answer(prompt)
