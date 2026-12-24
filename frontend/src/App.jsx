@@ -22,6 +22,33 @@ export default function App() {
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages, loading]);
 
+  useEffect(() => {
+    if (!token) return;
+    let cancelled = false;
+
+    async function loadHistory() {
+      try {
+        const response = await authFetch("/api/chat/history");
+        if (response.status === 401) {
+          if (!cancelled) handleLogout();
+          return;
+        }
+        if (!response.ok) return;
+        const data = await response.json().catch(() => null);
+        if (!cancelled && Array.isArray(data?.messages)) {
+          setMessages(data.messages);
+        }
+      } catch {
+        // Ignore transient network errors when loading initial history
+      }
+    }
+
+    loadHistory();
+    return () => {
+      cancelled = true;
+    };
+  }, [token]);
+
   function handleLogin(accessToken) {
     setToken(accessToken);
     setTokenState(accessToken);

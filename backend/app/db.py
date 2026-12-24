@@ -8,6 +8,8 @@ load_dotenv(Path(__file__).resolve().parent.parent / ".env")
 
 _client: MongoClient | None = None
 _indexes_ready = False
+_message_indexes_ready = False
+_conversation_indexes_ready = False
 
 
 def get_database():
@@ -39,3 +41,24 @@ def get_users_collection():
         users.create_index("email", unique=True)
         _indexes_ready = True
     return users
+
+
+def get_messages_collection():
+    """Return the messages collection, ensuring indexes on (user_id, created_at) and (user_id, conversation_id, created_at)."""
+    global _message_indexes_ready
+    messages = get_database()["messages"]
+    if not _message_indexes_ready:
+        messages.create_index([("user_id", 1), ("created_at", 1)])
+        messages.create_index([("user_id", 1), ("conversation_id", 1), ("created_at", 1)])
+        _message_indexes_ready = True
+    return messages
+
+
+def get_conversations_collection():
+    """Return the conversations collection, ensuring an index on (user_id, updated_at)."""
+    global _conversation_indexes_ready
+    conversations = get_database()["conversations"]
+    if not _conversation_indexes_ready:
+        conversations.create_index([("user_id", 1), ("updated_at", -1)])
+        _conversation_indexes_ready = True
+    return conversations

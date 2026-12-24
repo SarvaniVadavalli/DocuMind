@@ -1,16 +1,23 @@
 from collections import Counter
+from datetime import datetime, timedelta, timezone
 import logging
 import re
 from typing import Literal
 
 import httpx
 import pymupdf
+from bson import ObjectId
+from bson.errors import InvalidId
 from fastapi import Depends, FastAPI, File, HTTPException, UploadFile
 from pydantic import BaseModel, Field
 
 from .auth import get_current_user, router as auth_router
 from .chunking import chunk_pages
-from .db import ping_db
+from .db import (
+    get_conversations_collection,
+    get_messages_collection,
+    ping_db,
+)
 from .llm import generate_answer
 from .rag import build_rag_prompt, build_rewrite_prompt
 from .vector_store import NoDocumentsError, search_chunks, store_chunks
@@ -35,6 +42,7 @@ class HistoryMessage(BaseModel):
 
 class AskRequest(SearchRequest):
     history: list[HistoryMessage] = Field(default_factory=list, max_length=4)
+    conversation_id: str | None = None
 
 
 def _clean_page_text(text: str) -> str:
@@ -195,6 +203,165 @@ def _filter_cited_sources(answer: str, sources: list[dict]) -> tuple[str, list[d
     return cleaned_answer, cited_sources
 
 
+def _get_user_conversation(conversation_id: str, user_id: str) -> dict:
+    try:
+        object_id = ObjectId(conversation_id)
+    except InvalidId:
+        raise HTTPException(status_code=404, detail="Conversation not found.")
+
+    try:
+        conversations = get_conversations_collection()
+        conv = conversations.find_one({"_id": object_id, "user_id": user_id})
+    except Exception:
+        logger.exception("Failed to look up conversation")
+        raise HTTPException(status_code=503, detail="Database unavailable.")
+
+    if conv is None:
+        raise HTTPException(status_code=404, detail="Conversation not found.")
+    return conv
+
+
+def _create_conversation(user_id: str, title: str) -> str:
+    now = datetime.now(timezone.utc)
+    try:
+        conversations = get_conversations_collection()
+        result = conversations.insert_one(
+            {
+                "user_id": user_id,
+                "title": title[:40],
+                "created_at": now,
+                "updated_at": now,
+            }
+        )
+        return str(result.inserted_id)
+    except Exception:
+        logger.exception("Failed to create conversation")
+        raise HTTPException(status_code=503, detail="Database unavailable.")
+
+
+def _save_chat_turn(
+    user_id: str,
+    conversation_id: str,
+    question: str,
+    answer: str,
+    sources: list[dict],
+) -> None:
+    """Save a user question and assistant answer; log and continue on DB failure."""
+    now = datetime.now(timezone.utc)
+    try:
+        messages = get_messages_collection()
+        messages.insert_many(
+            [
+                {
+                    "user_id": user_id,
+                    "conversation_id": conversation_id,
+                    "role": "user",
+                    "text": question,
+                    "sources": [],
+                    "created_at": now,
+                },
+                {
+                    "user_id": user_id,
+                    "conversation_id": conversation_id,
+                    "role": "assistant",
+                    "text": answer,
+                    "sources": sources,
+                    "created_at": now + timedelta(microseconds=1),
+                },
+            ]
+        )
+        get_conversations_collection().update_one(
+            {"_id": ObjectId(conversation_id), "user_id": user_id},
+            {"$set": {"updated_at": now}},
+        )
+    except Exception:
+        logger.exception("Failed to save chat history")
+
+
+@app.get("/conversations")
+def list_conversations(current_user: dict = Depends(get_current_user)):
+    try:
+        conversations = get_conversations_collection()
+        docs = list(
+            conversations.find({"user_id": current_user["id"]}).sort("updated_at", -1)
+        )
+    except Exception:
+        logger.exception("Failed to list conversations")
+        raise HTTPException(status_code=503, detail="Database unavailable.")
+
+    return {
+        "conversations": [
+            {
+                "id": str(doc["_id"]),
+                "title": doc["title"],
+                "created_at": doc["created_at"],
+                "updated_at": doc["updated_at"],
+            }
+            for doc in docs
+        ]
+    }
+
+
+@app.get("/conversations/{conversation_id}/messages")
+def conversation_messages(
+    conversation_id: str,
+    current_user: dict = Depends(get_current_user),
+):
+    _get_user_conversation(conversation_id, current_user["id"])
+    try:
+        messages = get_messages_collection()
+        docs = list(
+            messages.find(
+                {
+                    "conversation_id": conversation_id,
+                    "user_id": current_user["id"],
+                }
+            ).sort("created_at", 1)
+        )
+    except Exception:
+        logger.exception("Failed to load conversation messages")
+        raise HTTPException(status_code=503, detail="Database unavailable.")
+
+    return {
+        "messages": [
+            {
+                "id": str(doc["_id"]),
+                "role": doc["role"],
+                "text": doc["text"],
+                "sources": doc.get("sources", []),
+            }
+            for doc in docs
+        ]
+    }
+
+
+@app.get("/chat/history")
+def chat_history(current_user: dict = Depends(get_current_user)):
+    try:
+        messages = get_messages_collection()
+        recent = list(
+            messages.find({"user_id": current_user["id"]})
+            .sort("created_at", -1)
+            .limit(50)
+        )
+    except Exception:
+        logger.exception("Failed to load chat history")
+        raise HTTPException(status_code=503, detail="Database unavailable.")
+
+    recent.reverse()
+    return {
+        "messages": [
+            {
+                "id": str(doc["_id"]),
+                "role": doc["role"],
+                "text": doc["text"],
+                "sources": doc.get("sources", []),
+            }
+            for doc in recent
+        ]
+    }
+
+
 @app.post("/ask")
 def ask(
     payload: AskRequest,
@@ -203,6 +370,12 @@ def ask(
     original_question = payload.question.strip()
     if not original_question:
         raise HTTPException(status_code=400, detail="Question cannot be empty.")
+
+    if payload.conversation_id is not None:
+        _get_user_conversation(payload.conversation_id, current_user["id"])
+        conversation_id = payload.conversation_id
+    else:
+        conversation_id = _create_conversation(current_user["id"], original_question)
 
     search_question = original_question
     if payload.history:
@@ -223,10 +396,24 @@ def ask(
         question, results = _run_search(search_payload, current_user["id"])
     except HTTPException as exc:
         if exc.status_code == 404:
-            return {"answer": "I don't know", "sources": []}
+            _save_chat_turn(
+                current_user["id"], conversation_id, original_question, "I don't know", []
+            )
+            return {
+                "answer": "I don't know",
+                "sources": [],
+                "conversation_id": conversation_id,
+            }
         raise
     if not results:
-        return {"answer": "I don't know", "sources": []}
+        _save_chat_turn(
+            current_user["id"], conversation_id, original_question, "I don't know", []
+        )
+        return {
+            "answer": "I don't know",
+            "sources": [],
+            "conversation_id": conversation_id,
+        }
     prompt, sources = build_rag_prompt(question=question, chunks=results)
     try:
         answer = generate_answer(prompt)
@@ -245,4 +432,11 @@ def ask(
         logger.exception("LLM call failed")
         raise HTTPException(status_code=502, detail="Failed to generate answer.")
     answer, cited_sources = _filter_cited_sources(answer, sources)
-    return {"answer": answer, "sources": cited_sources}
+    _save_chat_turn(
+        current_user["id"], conversation_id, original_question, answer, cited_sources
+    )
+    return {
+        "answer": answer,
+        "sources": cited_sources,
+        "conversation_id": conversation_id,
+    }
