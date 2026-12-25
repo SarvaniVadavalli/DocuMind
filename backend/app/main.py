@@ -2,6 +2,7 @@ from collections import Counter
 from datetime import datetime, timedelta, timezone
 import json
 import logging
+import os
 import re
 from typing import Literal
 
@@ -35,7 +36,7 @@ app.include_router(auth_router)
 
 class SearchRequest(BaseModel):
     question: str
-    top_k: int = Field(default=4, ge=1, le=10)
+    top_k: int | None = Field(default=None, ge=1, le=10)
 
 
 class HistoryMessage(BaseModel):
@@ -189,8 +190,9 @@ def _run_search(payload: SearchRequest, user_id: str) -> tuple[str, list[dict]]:
     if not question:
         raise HTTPException(status_code=400, detail="Question cannot be empty.")
 
+    top_k = payload.top_k if payload.top_k is not None else _get_retrieval_top_k()
     try:
-        results = search_chunks(user_id=user_id, question=question, top_k=payload.top_k)
+        results = search_chunks(user_id=user_id, question=question, top_k=top_k)
     except NoDocumentsError as exc:
         raise HTTPException(status_code=404, detail=str(exc))
     except Exception:
@@ -419,12 +421,30 @@ def _split_question(question: str) -> list[str]:
     return [question]
 
 
+def _get_retrieval_top_k() -> int:
+    raw = os.getenv("RETRIEVAL_TOP_K", "").strip()
+    if not raw:
+        return 4
+    value = int(raw)
+    if value <= 0:
+        raise ValueError("RETRIEVAL_TOP_K must be a positive integer.")
+    return value
+
+
+def _get_max_distance() -> float | None:
+    raw = os.getenv("RETRIEVAL_MAX_DISTANCE", "").strip()
+    if not raw:
+        return None
+    return float(raw)
+
+
 def _retrieve_for_subquestions(
     sub_questions: list[str],
     user_id: str,
     top_k: int,
 ) -> list[dict]:
-    """Retrieve chunks for each sub-question, log them, and merge without duplicates."""
+    """Retrieve chunks for each sub-question, filter by distance, and merge without duplicates."""
+    max_distance = _get_max_distance()
     per_question_results = []
     for sub_q in sub_questions:
         try:
@@ -435,14 +455,18 @@ def _retrieve_for_subquestions(
             logger.exception("Search failed")
             raise HTTPException(status_code=500, detail="Search failed.")
 
+        print(f"DEBUG-RAG retrieval question: {sub_q}", flush=True)
         for chunk in chunks:
-            logger.info(
-                "Retrieved chunk: file=%s page=%s distance=%.4f text=%r",
-                chunk["filename"],
-                chunk["page"],
-                chunk["distance"],
-                chunk["text"][:100],
+            print(
+                f"DEBUG-RAG retrieved chunk: file={chunk['filename']} page={chunk['page']} distance={chunk['distance']:.4f}",
+                flush=True,
             )
+        if max_distance is not None:
+            chunks = [chunk for chunk in chunks if chunk["distance"] <= max_distance]
+        print(
+            f"DEBUG-RAG pages after filter: {[chunk['page'] for chunk in chunks]}",
+            flush=True,
+        )
         per_question_results.append(chunks)
 
     merged = []
@@ -490,36 +514,46 @@ def ask(
         except Exception:
             logger.warning("Question rewrite failed; using original question", exc_info=True)
 
+    top_k = payload.top_k if payload.top_k is not None else _get_retrieval_top_k()
     sub_questions = _split_question(search_question)
     try:
         results = _retrieve_for_subquestions(
             sub_questions=sub_questions,
             user_id=current_user["id"],
-            top_k=payload.top_k,
+            top_k=top_k,
         )
     except HTTPException as exc:
         if exc.status_code == 404:
+            print("DEBUG-RAG early return: no stored documents", flush=True)
+            refusal = "I don't know based on your documents."
             _save_chat_turn(
-                current_user["id"], conversation_id, original_question, "I don't know", []
+                current_user["id"], conversation_id, original_question, refusal, []
             )
             return {
-                "answer": "I don't know",
+                "answer": refusal,
                 "sources": [],
                 "conversation_id": conversation_id,
             }
         raise
     if not results:
+        print("DEBUG-RAG early return: no chunks passed threshold", flush=True)
+        refusal = "I don't know based on your documents."
         _save_chat_turn(
-            current_user["id"], conversation_id, original_question, "I don't know", []
+            current_user["id"], conversation_id, original_question, refusal, []
         )
         return {
-            "answer": "I don't know",
+            "answer": refusal,
             "sources": [],
             "conversation_id": conversation_id,
         }
     prompt, sources = build_rag_prompt(question=search_question, chunks=results)
+    print(
+        f"DEBUG-RAG pages sent to Groq: {[(s['filename'], s['page']) for s in sources]}",
+        flush=True,
+    )
     try:
         answer = generate_answer(prompt)
+        print("DEBUG-RAG answer source: Groq LLM call", flush=True)
     except httpx.TimeoutException:
         logger.exception("LLM request timed out")
         raise HTTPException(status_code=504, detail="The answer service timed out. Please try again.")

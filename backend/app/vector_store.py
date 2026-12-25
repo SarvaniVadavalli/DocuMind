@@ -17,7 +17,10 @@ _collection = _client.get_or_create_collection(
 
 
 def store_chunks(user_id: str, filename: str, chunks: list[dict]) -> int:
-    """Store chunks with unique per-upload IDs so files never overwrite each other."""
+    """Replace existing chunks for (user_id, filename) and store the new ones."""
+    _collection.delete(
+        where={"$and": [{"user_id": user_id}, {"filename": filename}]}
+    )
     upload_id = uuid.uuid4().hex
     ids = [f"{user_id}:{upload_id}:{chunk['chunk_id']}" for chunk in chunks]
     documents = [chunk["text"] for chunk in chunks]
