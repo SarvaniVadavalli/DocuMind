@@ -23,6 +23,7 @@ function getInitialTheme() {
 
 export default function App() {
   const [token, setTokenState] = useState(() => getToken());
+  const [profile, setProfile] = useState(null);
   const [theme, setTheme] = useState(() => getInitialTheme());
   const [conversations, setConversations] = useState([]);
   const [activeId, setActiveId] = useState(null);
@@ -86,9 +87,27 @@ export default function App() {
     }
   }
 
+  async function loadProfile() {
+    try {
+      const response = await authFetch("/api/me");
+      if (response.status === 401) {
+        handleLogout();
+        return;
+      }
+      if (!response.ok) return;
+      const data = await response.json().catch(() => null);
+      if (data?.email) {
+        setProfile(data);
+      }
+    } catch {
+      // Ignore transient network errors when loading profile
+    }
+  }
+
   useEffect(() => {
     if (!token) return;
     refreshConversations();
+    loadProfile();
   }, [token]);
 
   function handleLogin(accessToken) {
@@ -101,6 +120,7 @@ export default function App() {
     loadSeqRef.current += 1;
     clearToken();
     setTokenState("");
+    setProfile(null);
     setConversations([]);
     setActiveId(null);
     setSidebarOpen(false);
@@ -297,6 +317,7 @@ export default function App() {
           <Sidebar
             conversations={conversations}
             activeId={activeId}
+            profile={profile}
             isOpen={sidebarOpen}
             onClose={() => setSidebarOpen(false)}
             onNewChat={handleNewChat}

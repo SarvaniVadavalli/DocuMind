@@ -17,6 +17,7 @@ from .chunking import chunk_pages
 from .db import (
     get_conversations_collection,
     get_messages_collection,
+    get_users_collection,
     ping_db,
 )
 from .llm import generate_answer
@@ -93,6 +94,29 @@ def health_db():
         logger.exception("Database health check failed")
         raise HTTPException(status_code=503, detail="Database unavailable.")
     return {"status": "ok"}
+
+
+@app.get("/me")
+def get_profile(current_user: dict = Depends(get_current_user)):
+    try:
+        users = get_users_collection()
+        user = users.find_one(
+            {"_id": ObjectId(current_user["id"])},
+            {"email": 1, "name": 1, "created_at": 1},
+        )
+    except Exception:
+        logger.exception("Failed to load user profile")
+        raise HTTPException(status_code=503, detail="Database unavailable.")
+
+    if user is None:
+        raise HTTPException(status_code=401, detail="Invalid or expired token.")
+
+    profile = {"email": user["email"]}
+    if user.get("name"):
+        profile["name"] = user["name"]
+    if user.get("created_at") is not None:
+        profile["joined_at"] = user["created_at"]
+    return profile
 
 
 def _process_single_upload(file: UploadFile, user_id: str) -> dict:

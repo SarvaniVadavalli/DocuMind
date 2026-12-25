@@ -1,21 +1,20 @@
 # DocuMind
 
-A document Q&A app using Retrieval-Augmented Generation (RAG). Upload PDFs, ask questions and get answers with filename and page citations.
+A document Q&A app using Retrieval-Augmented Generation (RAG). Upload PDFs, ask questions, and get answers with filename and page citations.
 
 ## Status
-Work in progress.
-
-- [x] FastAPI health check
-- [x] PDF text extraction
+- [x] FastAPI health check (`/health`, `/health/db`)
+- [x] PDF text extraction (up to 5 PDFs per upload, 10 MB max each)
 - [x] Page-wise chunking with overlap
-- [x] Embeddings and search
-- [x] Grounded answers with citations
-- [ ] React chat UI
-- [ ] Login and per-user data
+- [x] Embeddings and search (ChromaDB)
+- [x] Grounded answers with citations and follow-up query rewriting
+- [x] Multi-part question splitting and merged retrieval
+- [x] React chat UI (conversations sidebar, light/dark themes, profile panel)
+- [x] Login, registration, and per-user data (MongoDB + JWT)
 
 ## Tech stack
-Current: Python, FastAPI, PyMuPDF, ChromaDB, Groq API  
-Planned: React, MongoDB, JWT
+- **Backend:** Python, FastAPI, PyMuPDF, ChromaDB, Groq API, MongoDB (PyMongo), JWT (PyJWT + Argon2 via `pwdlib`)
+- **Frontend:** React, Vite, `react-markdown`
 
 ## Run the backend (Windows PowerShell)
 ```powershell
@@ -25,23 +24,34 @@ python -m venv .venv
 pip install -r requirements.txt
 ```
 
-Create `backend/.env`:
+Create `backend/.env` (see [backend/.env.example](backend/.env.example)):
 
-```
-GROQ_API_KEY=your_key_here
+```env
+GROQ_API_KEY=your_groq_api_key_here
 GROQ_MODEL=openai/gpt-oss-20b
+MONGODB_URI=mongodb://localhost:27017
+MONGODB_DB=documind
+JWT_SECRET=your_jwt_secret_here
 ```
 
-Then start the server:
+Then start the backend server:
 
 ```powershell
 uvicorn app.main:app --reload
 ```
 
-Open http://127.0.0.1:8000/docs
+API docs: http://127.0.0.1:8000/docs
+
+## Run the frontend (Windows PowerShell)
+```powershell
+cd frontend
+npm install
+npm run dev
+```
+
+Open http://localhost:5173
 
 ## Limitations
 - Text inside images and scanned pages is not read (no OCR).
 - Questions and retrieved document text are sent to Groq.
 - Answers can be wrong, so check the cited pages.
-- No login yet (single local user), so run it locally only.

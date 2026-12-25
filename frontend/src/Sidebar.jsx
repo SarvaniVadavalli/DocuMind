@@ -1,12 +1,45 @@
+import { useEffect, useRef, useState } from "react";
+
 export default function Sidebar({
   conversations,
   activeId,
+  profile,
   isOpen,
   onClose,
   onNewChat,
   onSelect,
   onLogout,
 }) {
+  const [profileOpen, setProfileOpen] = useState(false);
+  const profileRef = useRef(null);
+
+  useEffect(() => {
+    if (!profileOpen) return;
+
+    function handleKeyDown(event) {
+      if (event.key === "Escape") {
+        setProfileOpen(false);
+      }
+    }
+
+    function handleMouseDown(event) {
+      if (profileRef.current && !profileRef.current.contains(event.target)) {
+        setProfileOpen(false);
+      }
+    }
+
+    document.addEventListener("keydown", handleKeyDown);
+    document.addEventListener("mousedown", handleMouseDown);
+    return () => {
+      document.removeEventListener("keydown", handleKeyDown);
+      document.removeEventListener("mousedown", handleMouseDown);
+    };
+  }, [profileOpen]);
+
+  const joinedLabel = profile?.joined_at
+    ? new Date(profile.joined_at).toLocaleDateString()
+    : null;
+
   return (
     <>
       {isOpen && <div className="sidebar-backdrop" onClick={onClose} />}
@@ -44,6 +77,60 @@ export default function Sidebar({
         </nav>
 
         <div className="sidebar-footer">
+          <div className="profile-wrap" ref={profileRef}>
+            {profileOpen && (
+              <div
+                className="profile-panel"
+                role="dialog"
+                aria-label="User profile"
+              >
+                {profile?.name && (
+                  <div className="profile-field">
+                    <span className="profile-label">Name</span>
+                    <span className="profile-value">{profile.name}</span>
+                  </div>
+                )}
+                <div className="profile-field">
+                  <span className="profile-label">Email</span>
+                  <span className="profile-value">
+                    {profile?.email ?? "Loading..."}
+                  </span>
+                </div>
+                {joinedLabel && (
+                  <div className="profile-field">
+                    <span className="profile-label">Joined</span>
+                    <span className="profile-value">{joinedLabel}</span>
+                  </div>
+                )}
+              </div>
+            )}
+
+            <button
+              type="button"
+              className="profile-btn"
+              onClick={() => setProfileOpen((prev) => !prev)}
+              aria-expanded={profileOpen}
+            >
+              <svg
+                width="16"
+                height="16"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" />
+                <circle cx="12" cy="7" r="4" />
+              </svg>
+              <span className="profile-btn-text">
+                {profile?.name || profile?.email || "Profile"}
+              </span>
+            </button>
+          </div>
+
           <button type="button" className="logout-btn" onClick={onLogout}>
             <svg
               width="16"
