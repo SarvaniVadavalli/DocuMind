@@ -10,10 +10,10 @@ A document Q&A app using Retrieval-Augmented Generation (RAG). Upload PDFs, ask 
 - [x] Grounded answers with citations and follow-up query rewriting
 - [x] Multi-part question splitting and merged retrieval
 - [x] React chat UI (conversations sidebar, light/dark themes, profile panel)
-- [x] Login, registration, and per-user data (MongoDB + JWT)
+- [x] Login, registration, password reset emails, and per-user data (MongoDB + JWT)
 
 ## Tech stack
-- **Backend:** Python, FastAPI, PyMuPDF, ChromaDB, Groq API, MongoDB (PyMongo), JWT (PyJWT + Argon2 via `pwdlib`)
+- **Backend:** Python, FastAPI, PyMuPDF, ChromaDB, Groq API, MongoDB (PyMongo), JWT (PyJWT + Argon2 via `pwdlib`), SMTP (`smtplib` with STARTTLS)
 - **Frontend:** React, Vite, `react-markdown`
 
 ## Run the backend (Windows PowerShell)
@@ -32,6 +32,11 @@ GROQ_MODEL=openai/gpt-oss-20b
 MONGODB_URI=mongodb://localhost:27017
 MONGODB_DB=documind
 JWT_SECRET=your_jwt_secret_here
+FRONTEND_URL=http://localhost:5173
+SMTP_HOST=smtp.gmail.com
+SMTP_PORT=587
+SMTP_USER=your_email@example.com
+SMTP_APP_PASSWORD=your_app_password_here
 ```
 
 Then start the backend server:
