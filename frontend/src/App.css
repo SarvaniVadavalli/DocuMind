@@ -312,6 +312,15 @@ textarea:focus-visible {
   outline: none;
 }
 
+input:-webkit-autofill,
+input:-webkit-autofill:hover,
+input:-webkit-autofill:focus {
+  -webkit-box-shadow: 0 0 0 1000px var(--surface) inset;
+  -webkit-text-fill-color: var(--text);
+  caret-color: var(--text);
+  transition: background-color 9999s ease-in-out 0s;
+}
+
 .password-wrap {
   position: relative;
   display: flex;
@@ -381,6 +390,21 @@ textarea:focus-visible {
   font-size: inherit;
   font-weight: 600;
   cursor: pointer;
+}
+
+.forgot-link {
+  align-self: flex-end;
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--text-muted);
+  font-size: 0.82rem;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.forgot-link:hover {
+  color: var(--text);
 }
 
 /* Workspace & Sidebar */

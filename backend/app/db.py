@@ -10,6 +10,7 @@ _client: MongoClient | None = None
 _indexes_ready = False
 _message_indexes_ready = False
 _conversation_indexes_ready = False
+_reset_indexes_ready = False
 
 
 def get_database():
@@ -62,3 +63,14 @@ def get_conversations_collection():
         conversations.create_index([("user_id", 1), ("updated_at", -1)])
         _conversation_indexes_ready = True
     return conversations
+
+
+def get_password_resets_collection():
+    """Return the password_resets collection, ensuring indexes on token_hash and user_id."""
+    global _reset_indexes_ready
+    resets = get_database()["password_resets"]
+    if not _reset_indexes_ready:
+        resets.create_index("token_hash", unique=True)
+        resets.create_index("user_id")
+        _reset_indexes_ready = True
+    return resets
