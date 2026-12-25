@@ -456,18 +456,8 @@ def _retrieve_for_subquestions(
             logger.exception("Search failed")
             raise HTTPException(status_code=500, detail="Search failed.")
 
-        print(f"DEBUG-RAG retrieval question: {sub_q}", flush=True)
-        for chunk in chunks:
-            print(
-                f"DEBUG-RAG retrieved chunk: file={chunk['filename']} page={chunk['page']} distance={chunk['distance']:.4f}",
-                flush=True,
-            )
         if max_distance is not None:
             chunks = [chunk for chunk in chunks if chunk["distance"] <= max_distance]
-        print(
-            f"DEBUG-RAG pages after filter: {[chunk['page'] for chunk in chunks]}",
-            flush=True,
-        )
         per_question_results.append(chunks)
 
     merged = []
@@ -526,7 +516,6 @@ def ask(
         )
     except HTTPException as exc:
         if exc.status_code == 404:
-            print("DEBUG-RAG early return: no stored documents", flush=True)
             refusal = "I don't know based on your documents."
             _save_chat_turn(
                 current_user["id"], conversation_id, original_question, refusal, []
@@ -538,7 +527,6 @@ def ask(
             }
         raise
     if not results:
-        print("DEBUG-RAG early return: no chunks passed threshold", flush=True)
         refusal = "I don't know based on your documents."
         _save_chat_turn(
             current_user["id"], conversation_id, original_question, refusal, []
@@ -549,13 +537,8 @@ def ask(
             "conversation_id": conversation_id,
         }
     prompt, sources = build_rag_prompt(question=search_question, chunks=results)
-    print(
-        f"DEBUG-RAG pages sent to Groq: {[(s['filename'], s['page']) for s in sources]}",
-        flush=True,
-    )
     try:
         answer = generate_answer(prompt)
-        print("DEBUG-RAG answer source: Groq LLM call", flush=True)
     except httpx.TimeoutException:
         logger.exception("LLM request timed out")
         raise HTTPException(status_code=504, detail="The answer service timed out. Please try again.")
