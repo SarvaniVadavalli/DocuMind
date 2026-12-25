@@ -1,5 +1,6 @@
 from collections import Counter
 from datetime import datetime, timedelta, timezone
+import json
 import logging
 import re
 from typing import Literal
@@ -19,12 +20,13 @@ from .db import (
     ping_db,
 )
 from .llm import generate_answer
-from .rag import build_rag_prompt, build_rewrite_prompt
+from .rag import build_rag_prompt, build_rewrite_prompt, build_split_prompt
 from .vector_store import NoDocumentsError, search_chunks, store_chunks
 
 logger = logging.getLogger(__name__)
 
 MAX_FILE_SIZE = 10 * 1024 * 1024  # 10 MB
+MAX_UPLOAD_FILES = 5
 
 app = FastAPI()
 app.include_router(auth_router)
@@ -93,26 +95,23 @@ def health_db():
     return {"status": "ok"}
 
 
-@app.post("/upload")
-def upload(
-    file: UploadFile = File(...),
-    current_user: dict = Depends(get_current_user),
-):
+def _process_single_upload(file: UploadFile, user_id: str) -> dict:
+    filename = file.filename or "unknown"
     if not file.filename or not file.filename.lower().endswith(".pdf"):
-        raise HTTPException(status_code=400, detail="Only PDF files are allowed.")
+        return {"filename": filename, "status": "error", "reason": "Only PDF files are allowed."}
 
     contents = file.file.read(MAX_FILE_SIZE + 1)
     if len(contents) > MAX_FILE_SIZE:
-        raise HTTPException(status_code=413, detail="File too large. Maximum size is 10 MB.")
+        return {"filename": filename, "status": "error", "reason": "File too large. Maximum size is 10 MB."}
 
     try:
         doc = pymupdf.open(stream=contents, filetype="pdf")
     except Exception:
-        raise HTTPException(status_code=400, detail="Invalid or corrupt PDF file.")
+        return {"filename": filename, "status": "error", "reason": "Invalid or corrupt PDF file."}
 
     with doc:
         if doc.needs_pass:
-            raise HTTPException(status_code=400, detail="Password-protected PDFs are not supported.")
+            return {"filename": filename, "status": "error", "reason": "Password-protected PDFs are not supported."}
 
         pages = []
         for index, page in enumerate(doc, start=1):
@@ -127,20 +126,38 @@ def upload(
             pages_without_text.append(page["page"])
 
     if not any(page["text"] for page in pages):
-        raise HTTPException(status_code=400, detail="PDF contains no extractable text.")
+        return {"filename": filename, "status": "error", "reason": "PDF contains no extractable text."}
 
-    chunks = chunk_pages(file.filename, pages)
+    chunks = chunk_pages(filename, pages)
     try:
-        store_chunks(user_id=current_user["id"], filename=file.filename, chunks=chunks)
+        store_chunks(user_id=user_id, filename=filename, chunks=chunks)
     except Exception:
         logger.exception("Failed to store document chunks")
-        raise HTTPException(status_code=500, detail="Failed to store document chunks.")
+        return {"filename": filename, "status": "error", "reason": "Failed to store document chunks."}
 
     return {
-        "filename": file.filename,
-        "chunks": chunks,
+        "filename": filename,
+        "status": "ok",
+        "chunks_count": len(chunks),
         "pages_without_text": pages_without_text,
     }
+
+
+@app.post("/upload")
+def upload(
+    files: list[UploadFile] = File(...),
+    current_user: dict = Depends(get_current_user),
+):
+    if not files:
+        raise HTTPException(status_code=400, detail="No files provided.")
+    if len(files) > MAX_UPLOAD_FILES:
+        raise HTTPException(
+            status_code=400,
+            detail=f"You can upload at most {MAX_UPLOAD_FILES} files at a time.",
+        )
+
+    results = [_process_single_upload(file, current_user["id"]) for file in files]
+    return {"results": results}
 
 
 def _run_search(payload: SearchRequest, user_id: str) -> tuple[str, list[dict]]:
@@ -362,6 +379,64 @@ def chat_history(current_user: dict = Depends(get_current_user)):
     }
 
 
+def _split_question(question: str) -> list[str]:
+    """Split a question into at most 3 standalone sub-questions; fall back on error."""
+    try:
+        raw = generate_answer(build_split_prompt(question)).strip()
+        if raw.startswith("```"):
+            raw = re.sub(r"^```(?:json)?\s*|\s*```$", "", raw, flags=re.DOTALL).strip()
+        parsed = json.loads(raw)
+        if isinstance(parsed, list):
+            parts = [str(item).strip() for item in parsed if str(item).strip()]
+            if parts:
+                return parts[:3]
+    except Exception:
+        logger.warning("Question split failed; using original question", exc_info=True)
+    return [question]
+
+
+def _retrieve_for_subquestions(
+    sub_questions: list[str],
+    user_id: str,
+    top_k: int,
+) -> list[dict]:
+    """Retrieve chunks for each sub-question, log them, and merge without duplicates."""
+    per_question_results = []
+    for sub_q in sub_questions:
+        try:
+            chunks = search_chunks(user_id=user_id, question=sub_q, top_k=top_k)
+        except NoDocumentsError:
+            raise HTTPException(status_code=404, detail="No documents stored yet.")
+        except Exception:
+            logger.exception("Search failed")
+            raise HTTPException(status_code=500, detail="Search failed.")
+
+        for chunk in chunks:
+            logger.info(
+                "Retrieved chunk: file=%s page=%s distance=%.4f text=%r",
+                chunk["filename"],
+                chunk["page"],
+                chunk["distance"],
+                chunk["text"][:100],
+            )
+        per_question_results.append(chunks)
+
+    merged = []
+    seen = set()
+    max_len = max((len(r) for r in per_question_results), default=0)
+    for i in range(max_len):
+        for results in per_question_results:
+            if i >= len(results):
+                continue
+            chunk = results[i]
+            key = (chunk["filename"], chunk["page"], chunk["text"])
+            if key not in seen:
+                seen.add(key)
+                merged.append(chunk)
+
+    return merged
+
+
 @app.post("/ask")
 def ask(
     payload: AskRequest,
@@ -391,9 +466,13 @@ def ask(
         except Exception:
             logger.warning("Question rewrite failed; using original question", exc_info=True)
 
-    search_payload = SearchRequest(question=search_question, top_k=payload.top_k)
+    sub_questions = _split_question(search_question)
     try:
-        question, results = _run_search(search_payload, current_user["id"])
+        results = _retrieve_for_subquestions(
+            sub_questions=sub_questions,
+            user_id=current_user["id"],
+            top_k=payload.top_k,
+        )
     except HTTPException as exc:
         if exc.status_code == 404:
             _save_chat_turn(
@@ -414,7 +493,7 @@ def ask(
             "sources": [],
             "conversation_id": conversation_id,
         }
-    prompt, sources = build_rag_prompt(question=question, chunks=results)
+    prompt, sources = build_rag_prompt(question=search_question, chunks=results)
     try:
         answer = generate_answer(prompt)
     except httpx.TimeoutException:

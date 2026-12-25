@@ -1,23 +1,36 @@
 import { useRef, useState } from "react";
 import { authFetch, getErrorMessage } from "./api.js";
 
+const MAX_FILES = 5;
+
 export default function Upload({ onUnauthorized }) {
   const fileInputRef = useRef(null);
   const [loading, setLoading] = useState(false);
+  const [selectedNames, setSelectedNames] = useState([]);
   const [error, setError] = useState("");
-  const [result, setResult] = useState(null);
+  const [results, setResults] = useState([]);
 
   async function handleFileChange(event) {
-    const file = event.target.files?.[0] ?? null;
+    const files = Array.from(event.target.files ?? []);
     event.target.value = "";
-    if (!file || loading) return;
+    if (files.length === 0 || loading) return;
+
+    if (files.length > MAX_FILES) {
+      setSelectedNames([]);
+      setResults([]);
+      setError(`You can upload at most ${MAX_FILES} PDFs at a time.`);
+      return;
+    }
 
     setLoading(true);
+    setSelectedNames(files.map((f) => f.name));
     setError("");
-    setResult(null);
+    setResults([]);
 
     const formData = new FormData();
-    formData.append("file", file);
+    for (const file of files) {
+      formData.append("files", file);
+    }
 
     try {
       const response = await authFetch("/api/upload", {
@@ -39,13 +52,7 @@ export default function Upload({ onUnauthorized }) {
         return;
       }
 
-      setResult({
-        filename: data?.filename ?? file.name,
-        chunkCount: Array.isArray(data?.chunks) ? data.chunks.length : 0,
-        pagesWithoutText: Array.isArray(data?.pages_without_text)
-          ? data.pages_without_text
-          : [],
-      });
+      setResults(Array.isArray(data?.results) ? data.results : []);
     } catch {
       setError("Network error: could not reach the server.");
     } finally {
@@ -54,8 +61,9 @@ export default function Upload({ onUnauthorized }) {
   }
 
   function handleDismiss() {
+    setSelectedNames([]);
     setError("");
-    setResult(null);
+    setResults([]);
   }
 
   return (
@@ -64,9 +72,10 @@ export default function Upload({ onUnauthorized }) {
         ref={fileInputRef}
         type="file"
         accept=".pdf"
+        multiple
         onChange={handleFileChange}
         className="sr-only"
-        aria-label="Attach PDF"
+        aria-label="Attach PDFs"
       />
 
       <button
@@ -74,8 +83,8 @@ export default function Upload({ onUnauthorized }) {
         className="attach-btn"
         onClick={() => fileInputRef.current?.click()}
         disabled={loading}
-        title={loading ? "Uploading PDF..." : "Attach PDF"}
-        aria-label={loading ? "Uploading PDF" : "Attach PDF"}
+        title={loading ? "Uploading PDFs..." : "Attach PDFs (up to 5)"}
+        aria-label={loading ? "Uploading PDFs" : "Attach PDFs"}
       >
         {loading ? (
           <svg
@@ -107,26 +116,47 @@ export default function Upload({ onUnauthorized }) {
         )}
       </button>
 
-      {(loading || error || result) && (
+      {(loading || error || results.length > 0) && (
         <div className="upload-feedback" aria-live="polite">
           <div className="upload-feedback-body">
-            {loading && <span className="status-text">Uploading PDF...</span>}
+            {loading && (
+              <span className="status-text">
+                Uploading {selectedNames.join(", ")}...
+              </span>
+            )}
             {error && (
               <span className="error-inline" role="alert">
                 {error}
               </span>
             )}
-            {result && (
-              <span className="success-inline">
-                Uploaded <strong>{result.filename}</strong> ({result.chunkCount}{" "}
-                {result.chunkCount === 1 ? "chunk" : "chunks"} indexed).
-                {result.pagesWithoutText.length > 0 && (
-                  <span className="warning-inline">
-                    {" "}
-                    Pages without text: {result.pagesWithoutText.join(", ")}.
-                  </span>
-                )}
-              </span>
+            {results.length > 0 && (
+              <ul className="upload-result-list">
+                {results.map((item, idx) => (
+                  <li
+                    key={`${item.filename}-${idx}`}
+                    className={
+                      item.status === "ok" ? "success-inline" : "error-inline"
+                    }
+                  >
+                    <strong>{item.filename}</strong>:{" "}
+                    {item.status === "ok" ? (
+                      <>
+                        {item.chunks_count}{" "}
+                        {item.chunks_count === 1 ? "chunk" : "chunks"} indexed.
+                        {item.pages_without_text?.length > 0 && (
+                          <span className="warning-inline">
+                            {" "}
+                            Pages without text:{" "}
+                            {item.pages_without_text.join(", ")}.
+                          </span>
+                        )}
+                      </>
+                    ) : (
+                      item.reason
+                    )}
+                  </li>
+                ))}
+              </ul>
             )}
           </div>
           {!loading && (

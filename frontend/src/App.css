@@ -906,6 +906,14 @@ input:focus-visible {
   min-width: 0;
 }
 
+.upload-result-list {
+  margin: 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
 .status-text {
   color: var(--ink-muted);
 }
