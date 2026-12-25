@@ -22,6 +22,7 @@ from .db import (
     ping_db,
 )
 from .llm import generate_answer
+from .query_expansion import expand_query
 from .rag import build_rag_prompt, build_rewrite_prompt, build_split_prompt
 from .vector_store import NoDocumentsError, search_chunks, store_chunks
 
@@ -515,6 +516,7 @@ def ask(
             logger.warning("Question rewrite failed; using original question", exc_info=True)
 
     top_k = payload.top_k if payload.top_k is not None else _get_retrieval_top_k()
+    search_question = expand_query(search_question)
     sub_questions = _split_question(search_question)
     try:
         results = _retrieve_for_subquestions(
