@@ -33,8 +33,16 @@ export default function App() {
   const [error, setError] = useState("");
   const [copiedId, setCopiedId] = useState(null);
   const messagesEndRef = useRef(null);
+  const textareaRef = useRef(null);
   const askSeqRef = useRef(0);
   const loadSeqRef = useRef(0);
+
+  useEffect(() => {
+    const el = textareaRef.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = `${Math.min(el.scrollHeight, 160)}px`;
+  }, [question]);
 
   useEffect(() => {
     document.documentElement.setAttribute("data-theme", theme);
@@ -276,11 +284,6 @@ export default function App() {
                 </svg>
               )}
             </button>
-            {token && (
-              <button type="button" className="logout-btn" onClick={handleLogout}>
-                Logout
-              </button>
-            )}
           </div>
         </div>
       </header>
@@ -298,14 +301,14 @@ export default function App() {
             onClose={() => setSidebarOpen(false)}
             onNewChat={handleNewChat}
             onSelect={handleSelectConversation}
+            onLogout={handleLogout}
           />
 
           <main className="chat-layout">
             <div className="message-list">
               {messages.length === 0 && !loading ? (
                 <div className="empty-state">
-                  <div className="page-stack" aria-hidden="true" />
-                  <p className="empty-title">Put a PDF on the desk</p>
+                  <p className="empty-title">Ask anything about your PDFs</p>
                   <p className="empty-hint">
                     Click + below to attach a PDF, then ask a question.
                   </p>
@@ -318,32 +321,61 @@ export default function App() {
                     </div>
                   ) : (
                     <div key={msg.id} className="msg-row msg-row-assistant">
-                      <div className="answer-sheet">
-                        <div className="assistant-text">
-                          <ReactMarkdown>{msg.text}</ReactMarkdown>
-                        </div>
-                        <div className="assistant-meta">
-                          {msg.sources?.length > 0 && (
-                            <div className="source-chips">
-                              {msg.sources.map((source, idx) => (
-                                <span
-                                  key={`${msg.id}-${source.label}-${idx}`}
-                                  className="source-chip"
-                                >
-                                  {source.label}: {source.filename}, page{" "}
-                                  {source.page}
-                                </span>
-                              ))}
-                            </div>
+                      <div className="assistant-text">
+                        <ReactMarkdown>{msg.text}</ReactMarkdown>
+                      </div>
+                      <div className="assistant-meta">
+                        {msg.sources?.length > 0 && (
+                          <div className="source-chips">
+                            {msg.sources.map((source, idx) => (
+                              <span
+                                key={`${msg.id}-${source.label}-${idx}`}
+                                className="source-chip"
+                              >
+                                {source.label}: {source.filename}, page{" "}
+                                {source.page}
+                              </span>
+                            ))}
+                          </div>
+                        )}
+                        <button
+                          type="button"
+                          className="copy-btn"
+                          onClick={() => handleCopy(msg.id, msg.text)}
+                          aria-label={copiedId === msg.id ? "Copied" : "Copy answer"}
+                          title={copiedId === msg.id ? "Copied" : "Copy answer"}
+                        >
+                          {copiedId === msg.id ? (
+                            <svg
+                              width="14"
+                              height="14"
+                              viewBox="0 0 24 24"
+                              fill="none"
+                              stroke="currentColor"
+                              strokeWidth="2.2"
+                              strokeLinecap="round"
+                              strokeLinejoin="round"
+                              aria-hidden="true"
+                            >
+                              <polyline points="20 6 9 17 4 12" />
+                            </svg>
+                          ) : (
+                            <svg
+                              width="14"
+                              height="14"
+                              viewBox="0 0 24 24"
+                              fill="none"
+                              stroke="currentColor"
+                              strokeWidth="2"
+                              strokeLinecap="round"
+                              strokeLinejoin="round"
+                              aria-hidden="true"
+                            >
+                              <rect x="9" y="9" width="13" height="13" rx="2" ry="2" />
+                              <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
+                            </svg>
                           )}
-                          <button
-                            type="button"
-                            className="copy-btn"
-                            onClick={() => handleCopy(msg.id, msg.text)}
-                          >
-                            {copiedId === msg.id ? "Copied" : "Copy"}
-                          </button>
-                        </div>
+                        </button>
                       </div>
                     </div>
                   )
@@ -371,11 +403,18 @@ export default function App() {
             <div className="composer-wrap">
               <form className="composer" onSubmit={handleSubmit}>
                 <Upload onUnauthorized={handleLogout} />
-                <input
-                  type="text"
+                <textarea
+                  ref={textareaRef}
+                  rows={1}
                   className="composer-input"
                   value={question}
                   onChange={(e) => setQuestion(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" && !e.shiftKey) {
+                      e.preventDefault();
+                      handleSubmit(e);
+                    }
+                  }}
                   placeholder="Ask a question..."
                   aria-label="Question"
                 />
