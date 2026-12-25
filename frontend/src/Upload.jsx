@@ -53,6 +53,11 @@ export default function Upload({ onUnauthorized }) {
     }
   }
 
+  function handleDismiss() {
+    setError("");
+    setResult(null);
+  }
+
   return (
     <div className="upload-inline">
       <input
@@ -69,32 +74,71 @@ export default function Upload({ onUnauthorized }) {
         className="attach-btn"
         onClick={() => fileInputRef.current?.click()}
         disabled={loading}
-        title="Attach PDF"
-        aria-label="Attach PDF"
+        title={loading ? "Uploading PDF..." : "Attach PDF"}
+        aria-label={loading ? "Uploading PDF" : "Attach PDF"}
       >
-        {loading ? "Uploading..." : "+ PDF"}
+        {loading ? (
+          <svg
+            width="18"
+            height="18"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2"
+            strokeLinecap="round"
+            aria-hidden="true"
+          >
+            <circle cx="12" cy="12" r="9" opacity="0.3" />
+            <path d="M12 3a9 9 0 0 1 9 9" />
+          </svg>
+        ) : (
+          <svg
+            width="18"
+            height="18"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2.2"
+            strokeLinecap="round"
+            aria-hidden="true"
+          >
+            <path d="M12 5v14M5 12h14" />
+          </svg>
+        )}
       </button>
 
       {(loading || error || result) && (
         <div className="upload-feedback" aria-live="polite">
-          {loading && <span className="status-text">Uploading...</span>}
-          {error && (
-            <span className="error-inline" role="alert">
-              {error}
-            </span>
-          )}
-          {result && (
-            <span className="success-inline">
-              Uploaded <strong>{result.filename}</strong> ({result.chunkCount}{" "}
-              {result.chunkCount === 1 ? "chunk" : "chunks"} indexed).
-              {result.pagesWithoutText.length > 0 && (
-                <span className="warning-inline">
-                  {" "}
-                  Warning: pages without text:{" "}
-                  {result.pagesWithoutText.join(", ")}.
-                </span>
-              )}
-            </span>
+          <div className="upload-feedback-body">
+            {loading && <span className="status-text">Uploading PDF...</span>}
+            {error && (
+              <span className="error-inline" role="alert">
+                {error}
+              </span>
+            )}
+            {result && (
+              <span className="success-inline">
+                Uploaded <strong>{result.filename}</strong> ({result.chunkCount}{" "}
+                {result.chunkCount === 1 ? "chunk" : "chunks"} indexed).
+                {result.pagesWithoutText.length > 0 && (
+                  <span className="warning-inline">
+                    {" "}
+                    Pages without text: {result.pagesWithoutText.join(", ")}.
+                  </span>
+                )}
+              </span>
+            )}
+          </div>
+          {!loading && (
+            <button
+              type="button"
+              className="dismiss-btn"
+              onClick={handleDismiss}
+              aria-label="Dismiss upload status"
+              title="Dismiss"
+            >
+              ×
+            </button>
           )}
         </div>
       )}

@@ -11,8 +11,19 @@ import Auth from "./Auth.jsx";
 import Sidebar from "./Sidebar.jsx";
 import Upload from "./Upload.jsx";
 
+const THEME_KEY = "documind_theme";
+
+function getInitialTheme() {
+  const saved = localStorage.getItem(THEME_KEY);
+  if (saved === "light" || saved === "dark") return saved;
+  return window.matchMedia?.("(prefers-color-scheme: dark)").matches
+    ? "dark"
+    : "light";
+}
+
 export default function App() {
   const [token, setTokenState] = useState(() => getToken());
+  const [theme, setTheme] = useState(() => getInitialTheme());
   const [conversations, setConversations] = useState([]);
   const [activeId, setActiveId] = useState(null);
   const [sidebarOpen, setSidebarOpen] = useState(false);
@@ -20,9 +31,31 @@ export default function App() {
   const [messages, setMessages] = useState([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+  const [copiedId, setCopiedId] = useState(null);
   const messagesEndRef = useRef(null);
   const askSeqRef = useRef(0);
   const loadSeqRef = useRef(0);
+
+  useEffect(() => {
+    document.documentElement.setAttribute("data-theme", theme);
+    localStorage.setItem(THEME_KEY, theme);
+  }, [theme]);
+
+  function toggleTheme() {
+    setTheme((prev) => (prev === "light" ? "dark" : "light"));
+  }
+
+  async function handleCopy(msgId, text) {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedId(msgId);
+      setTimeout(() => {
+        setCopiedId((current) => (current === msgId ? null : current));
+      }, 1500);
+    } catch {
+      // Ignore clipboard permission errors
+    }
+  }
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
@@ -204,11 +237,51 @@ export default function App() {
             )}
             <span className="brand">DocuMind</span>
           </div>
-          {token && (
-            <button type="button" className="logout-btn" onClick={handleLogout}>
-              Logout
+          <div className="top-bar-right">
+            <button
+              type="button"
+              className="theme-btn"
+              onClick={toggleTheme}
+              aria-label={`Switch to ${theme === "light" ? "dark" : "light"} theme`}
+              title={`Switch to ${theme === "light" ? "dark" : "light"} theme`}
+            >
+              {theme === "dark" ? (
+                <svg
+                  width="16"
+                  height="16"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                >
+                  <circle cx="12" cy="12" r="4" />
+                  <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41" />
+                </svg>
+              ) : (
+                <svg
+                  width="16"
+                  height="16"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" />
+                </svg>
+              )}
             </button>
-          )}
+            {token && (
+              <button type="button" className="logout-btn" onClick={handleLogout}>
+                Logout
+              </button>
+            )}
+          </div>
         </div>
       </header>
 
@@ -231,7 +304,11 @@ export default function App() {
             <div className="message-list">
               {messages.length === 0 && !loading ? (
                 <div className="empty-state">
-                  <p>Upload a PDF, then ask a question about it</p>
+                  <div className="page-stack" aria-hidden="true" />
+                  <p className="empty-title">Put a PDF on the desk</p>
+                  <p className="empty-hint">
+                    Click + below to attach a PDF, then ask a question.
+                  </p>
                 </div>
               ) : (
                 messages.map((msg) =>
@@ -241,21 +318,33 @@ export default function App() {
                     </div>
                   ) : (
                     <div key={msg.id} className="msg-row msg-row-assistant">
-                      <div className="assistant-text">
-                        <ReactMarkdown>{msg.text}</ReactMarkdown>
-                      </div>
-                      {msg.sources?.length > 0 && (
-                        <div className="source-chips">
-                          {msg.sources.map((source, idx) => (
-                            <span
-                              key={`${msg.id}-${source.label}-${idx}`}
-                              className="source-chip"
-                            >
-                              {source.label}: {source.filename}, page {source.page}
-                            </span>
-                          ))}
+                      <div className="answer-sheet">
+                        <div className="assistant-text">
+                          <ReactMarkdown>{msg.text}</ReactMarkdown>
                         </div>
-                      )}
+                        <div className="assistant-meta">
+                          {msg.sources?.length > 0 && (
+                            <div className="source-chips">
+                              {msg.sources.map((source, idx) => (
+                                <span
+                                  key={`${msg.id}-${source.label}-${idx}`}
+                                  className="source-chip"
+                                >
+                                  {source.label}: {source.filename}, page{" "}
+                                  {source.page}
+                                </span>
+                              ))}
+                            </div>
+                          )}
+                          <button
+                            type="button"
+                            className="copy-btn"
+                            onClick={() => handleCopy(msg.id, msg.text)}
+                          >
+                            {copiedId === msg.id ? "Copied" : "Copy"}
+                          </button>
+                        </div>
+                      </div>
                     </div>
                   )
                 )
@@ -263,7 +352,10 @@ export default function App() {
 
               {loading && (
                 <div className="msg-row msg-row-assistant">
-                  <p className="thinking-text">Thinking...</p>
+                  <p className="thinking-text">
+                    <span className="thinking-dot" aria-hidden="true" />
+                    Thinking...
+                  </p>
                 </div>
               )}
 
@@ -291,8 +383,22 @@ export default function App() {
                   type="submit"
                   className="send-btn"
                   disabled={loading || !question.trim()}
+                  aria-label="Send message"
+                  title="Send message"
                 >
-                  Send
+                  <svg
+                    width="18"
+                    height="18"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2.4"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    aria-hidden="true"
+                  >
+                    <path d="M12 19V5M5 12l7-7 7 7" />
+                  </svg>
                 </button>
               </form>
             </div>
