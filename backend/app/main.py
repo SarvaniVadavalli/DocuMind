@@ -431,12 +431,20 @@ def _get_retrieval_top_k() -> int:
         raise ValueError("RETRIEVAL_TOP_K must be a positive integer.")
     return value
 
-
-def _get_max_distance() -> float | None:
+def _get_max_distance() -> float:
     raw = os.getenv("RETRIEVAL_MAX_DISTANCE", "").strip()
     if not raw:
-        return None
-    return float(raw)
+        return 0.65
+
+    try:
+        value = float(raw)
+    except ValueError:
+        raise ValueError("RETRIEVAL_MAX_DISTANCE must be a number.")
+
+    if value <= 0:
+        raise ValueError("RETRIEVAL_MAX_DISTANCE must be greater than 0.")
+
+    return value
 
 
 def _retrieve_for_subquestions(
