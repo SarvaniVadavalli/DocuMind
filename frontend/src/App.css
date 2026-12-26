@@ -417,6 +417,7 @@ input:-webkit-autofill:focus {
 
 .sidebar {
   width: 260px;
+  min-height: 0;
   flex-shrink: 0;
   background: var(--sidebar);
   display: flex;
@@ -427,6 +428,7 @@ input:-webkit-autofill:focus {
 
 .new-chat-btn {
   width: 100%;
+  flex-shrink: 0;
   display: flex;
   align-items: center;
   gap: 10px;
@@ -447,6 +449,7 @@ input:-webkit-autofill:focus {
 
 .conv-list {
   flex: 1;
+  min-height: 0;
   overflow-y: auto;
   display: flex;
   flex-direction: column;
@@ -455,6 +458,7 @@ input:-webkit-autofill:focus {
 
 .conv-item {
   width: 100%;
+  flex-shrink: 0;
   padding: 9px 12px;
   font-size: 0.9rem;
   color: var(--text-muted);
@@ -480,6 +484,7 @@ input:-webkit-autofill:focus {
 }
 
 .sidebar-footer {
+  flex-shrink: 0;
   padding-top: 8px;
   border-top: 1px solid var(--border);
   display: flex;

@@ -554,6 +554,21 @@ def ask(
         logger.exception("LLM connection failed")
         raise HTTPException(status_code=503, detail="Could not reach the answer service. Please try again.")
     except httpx.HTTPStatusError as exc:
+        provider_msg = ""
+        try:
+            err_data = exc.response.json()
+            if isinstance(err_data, dict):
+                err_obj = err_data.get("error")
+                if isinstance(err_obj, dict) and err_obj.get("message"):
+                    provider_msg = str(err_obj["message"])
+        except Exception:
+            pass
+        if not provider_msg:
+            provider_msg = exc.response.text[:300]
+        print(
+            f"LLM error: type={type(exc).__name__} status={exc.response.status_code} message={provider_msg}",
+            flush=True,
+        )
         logger.exception("LLM API returned an error")
         if exc.response.status_code == 429:
             raise HTTPException(status_code=503, detail="The answer service is busy. Please try again shortly.")
