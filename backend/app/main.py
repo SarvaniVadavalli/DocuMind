@@ -4,14 +4,15 @@ import json
 import logging
 import os
 import re
-from typing import Literal
+from typing import Annotated, Literal
 
 import httpx
 import pymupdf
 from bson import ObjectId
 from bson.errors import InvalidId
 from fastapi import Depends, FastAPI, File, Form, HTTPException, UploadFile
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StringConstraints
+from pymongo import ReturnDocument
 
 from .auth import get_current_user, router as auth_router
 from .chunking import chunk_pages
@@ -54,6 +55,10 @@ class HistoryMessage(BaseModel):
 class AskRequest(SearchRequest):
     history: list[HistoryMessage] = Field(default_factory=list, max_length=4)
     conversation_id: str | None = None
+
+
+class RenameChatRequest(BaseModel):
+    title: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
 
 
 def _clean_page_text(text: str) -> str:
@@ -380,6 +385,39 @@ def list_conversations(current_user: dict = Depends(get_current_user)):
             }
             for doc in docs
         ]
+    }
+
+
+@app.patch("/chats/{chat_id}")
+def rename_chat(
+    chat_id: str,
+    payload: RenameChatRequest,
+    current_user: dict = Depends(get_current_user),
+):
+    try:
+        object_id = ObjectId(chat_id)
+    except InvalidId:
+        raise HTTPException(status_code=404, detail="Chat not found.")
+
+    try:
+        conversations = get_conversations_collection()
+        updated = conversations.find_one_and_update(
+            {"_id": object_id, "user_id": current_user["id"]},
+            {"$set": {"title": payload.title}},
+            return_document=ReturnDocument.AFTER,
+        )
+    except Exception:
+        logger.exception("Failed to rename chat")
+        raise HTTPException(status_code=503, detail="Database unavailable.")
+
+    if updated is None:
+        raise HTTPException(status_code=404, detail="Chat not found.")
+
+    return {
+        "id": str(updated["_id"]),
+        "title": updated["title"],
+        "created_at": updated["created_at"],
+        "updated_at": updated["updated_at"],
     }
 
 
