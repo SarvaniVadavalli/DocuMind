@@ -456,10 +456,26 @@ input:-webkit-autofill:focus {
   gap: 2px;
 }
 
-.conv-item {
-  width: 100%;
+.conv-row {
+  position: relative;
   flex-shrink: 0;
-  padding: 9px 12px;
+  display: flex;
+  align-items: center;
+  border-radius: 12px;
+}
+
+.conv-row:hover {
+  background: var(--surface);
+}
+
+.conv-row.conv-active {
+  background: var(--surface);
+}
+
+.conv-item {
+  flex: 1;
+  min-width: 0;
+  padding: 9px 4px 9px 12px;
   font-size: 0.9rem;
   color: var(--text-muted);
   background: transparent;
@@ -472,15 +488,100 @@ input:-webkit-autofill:focus {
   text-overflow: ellipsis;
 }
 
-.conv-item:hover {
+.conv-row:hover .conv-item,
+.conv-row.conv-active .conv-item {
   color: var(--text);
+}
+
+.conv-row.conv-active .conv-item {
+  font-weight: 500;
+}
+
+.conv-menu-wrap {
+  position: relative;
+  flex-shrink: 0;
+  padding-right: 4px;
+}
+
+.conv-menu-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  color: var(--text-muted);
+  background: transparent;
+  border: none;
+  border-radius: 8px;
+  cursor: pointer;
+  opacity: 0;
+}
+
+.conv-row:hover .conv-menu-btn,
+.conv-row:focus-within .conv-menu-btn,
+.conv-row.conv-active .conv-menu-btn {
+  opacity: 1;
+}
+
+.conv-menu-btn:hover {
+  color: var(--text);
+  background: var(--surface-hover);
+}
+
+@media (hover: none), (pointer: coarse) {
+  .conv-menu-btn {
+    opacity: 1;
+  }
+}
+
+.conv-menu {
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 0;
+  min-width: 120px;
+  padding: 4px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.2);
+  z-index: 25;
+}
+
+.conv-menu-item {
+  width: 100%;
+  padding: 7px 10px;
+  font-size: 0.875rem;
+  color: var(--text);
+  background: transparent;
+  border: none;
+  border-radius: 8px;
+  cursor: pointer;
+  text-align: left;
+}
+
+.conv-menu-item:hover {
   background: var(--surface);
 }
 
-.conv-active {
+.conv-rename-input {
+  width: 100%;
+  margin: 3px 4px;
+  padding: 6px 10px;
+  font-size: 0.9rem;
   color: var(--text);
-  background: var(--surface);
-  font-weight: 500;
+  background: var(--bg);
+  border: 1px solid var(--text-muted);
+  border-radius: 10px;
+}
+
+.rename-error {
+  margin: 0;
+  padding: 8px 10px;
+  font-size: 0.82rem;
+  color: var(--error-text);
+  background: var(--error-bg);
+  border-radius: 10px;
 }
 
 .sidebar-footer {

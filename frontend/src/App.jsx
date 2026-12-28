@@ -5,6 +5,7 @@ import {
   clearToken,
   getErrorMessage,
   getToken,
+  renameChat,
   setToken,
 } from "./api.js";
 import Auth from "./Auth.jsx";
@@ -141,6 +142,25 @@ export default function App() {
     setError("");
     setLoading(false);
     setSidebarOpen(false);
+  }
+
+  async function handleRenameConversation(chatId, newTitle) {
+    const response = await renameChat(chatId, newTitle);
+    if (response.status === 401) {
+      handleLogout();
+      throw new Error("Session expired.");
+    }
+    const data = await response.json().catch(() => null);
+    if (!response.ok) {
+      throw new Error(
+        getErrorMessage(data, `Rename failed with status ${response.status}.`)
+      );
+    }
+    setConversations((prev) =>
+      prev.map((conv) =>
+        conv.id === chatId ? { ...conv, title: data.title } : conv
+      )
+    );
   }
 
   function handleUploaded({ conversationId, uploadedFiles }) {
@@ -348,6 +368,7 @@ export default function App() {
             onClose={() => setSidebarOpen(false)}
             onNewChat={handleNewChat}
             onSelect={handleSelectConversation}
+            onRename={handleRenameConversation}
             onLogout={handleLogout}
           />
 

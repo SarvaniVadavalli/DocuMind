@@ -8,10 +8,19 @@ export default function Sidebar({
   onClose,
   onNewChat,
   onSelect,
+  onRename,
   onLogout,
 }) {
   const [profileOpen, setProfileOpen] = useState(false);
+  const [menuChatId, setMenuChatId] = useState(null);
+  const [editingId, setEditingId] = useState(null);
+  const [editingTitle, setEditingTitle] = useState("");
+  const [renaming, setRenaming] = useState(false);
+  const [renameError, setRenameError] = useState("");
   const profileRef = useRef(null);
+  const menuRef = useRef(null);
+  const renameInputRef = useRef(null);
+  const savingRef = useRef(false);
 
   useEffect(() => {
     if (!profileOpen) return;
@@ -35,6 +44,74 @@ export default function Sidebar({
       document.removeEventListener("mousedown", handleMouseDown);
     };
   }, [profileOpen]);
+
+  useEffect(() => {
+    if (!menuChatId) return;
+
+    function handleKeyDown(event) {
+      if (event.key === "Escape") {
+        setMenuChatId(null);
+      }
+    }
+
+    function handleMouseDown(event) {
+      if (menuRef.current && !menuRef.current.contains(event.target)) {
+        setMenuChatId(null);
+      }
+    }
+
+    document.addEventListener("keydown", handleKeyDown);
+    document.addEventListener("mousedown", handleMouseDown);
+    return () => {
+      document.removeEventListener("keydown", handleKeyDown);
+      document.removeEventListener("mousedown", handleMouseDown);
+    };
+  }, [menuChatId]);
+
+  useEffect(() => {
+    if (editingId && renameInputRef.current) {
+      renameInputRef.current.focus();
+      renameInputRef.current.select();
+    }
+  }, [editingId]);
+
+  function startRename(conv) {
+    setMenuChatId(null);
+    setRenameError("");
+    setEditingId(conv.id);
+    setEditingTitle(conv.title);
+  }
+
+  function cancelRename() {
+    if (savingRef.current) return;
+    setEditingId(null);
+    setEditingTitle("");
+  }
+
+  async function commitRename(conv) {
+    if (savingRef.current) return;
+    const trimmed = editingTitle.trim();
+    if (!trimmed || trimmed === conv.title) {
+      cancelRename();
+      return;
+    }
+
+    savingRef.current = true;
+    setRenaming(true);
+    setRenameError("");
+    try {
+      await onRename(conv.id, trimmed);
+      setEditingId(null);
+      setEditingTitle("");
+    } catch (err) {
+      setRenameError(err?.message || "Failed to rename chat.");
+      setEditingId(null);
+      setEditingTitle("");
+    } finally {
+      savingRef.current = false;
+      setRenaming(false);
+    }
+  }
 
   const joinedLabel = profile?.joined_at
     ? new Date(profile.joined_at).toLocaleDateString()
@@ -62,18 +139,105 @@ export default function Sidebar({
           <span>New chat</span>
         </button>
 
+        {renameError && (
+          <p className="rename-error" role="alert">
+            {renameError}
+          </p>
+        )}
+
         <nav className="conv-list" aria-label="Conversations">
-          {conversations.map((conv) => (
-            <button
-              key={conv.id}
-              type="button"
-              className={`conv-item ${conv.id === activeId ? "conv-active" : ""}`}
-              onClick={() => onSelect(conv.id)}
-              title={conv.title}
-            >
-              {conv.title}
-            </button>
-          ))}
+          {conversations.map((conv) => {
+            const isActive = conv.id === activeId;
+            const isEditing = editingId === conv.id;
+            const isMenuOpen = menuChatId === conv.id;
+
+            return (
+              <div
+                key={conv.id}
+                className={`conv-row ${isActive ? "conv-active" : ""}`}
+              >
+                {isEditing ? (
+                  <input
+                    ref={renameInputRef}
+                    type="text"
+                    maxLength={100}
+                    className="conv-rename-input"
+                    value={editingTitle}
+                    disabled={renaming}
+                    aria-label="Rename chat"
+                    onChange={(e) => setEditingTitle(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") {
+                        e.preventDefault();
+                        commitRename(conv);
+                      } else if (e.key === "Escape") {
+                        e.preventDefault();
+                        cancelRename();
+                      }
+                    }}
+                    onBlur={cancelRename}
+                  />
+                ) : (
+                  <>
+                    <button
+                      type="button"
+                      className="conv-item"
+                      onClick={() => onSelect(conv.id)}
+                      title={conv.title}
+                    >
+                      {conv.title}
+                    </button>
+                    <div
+                      className="conv-menu-wrap"
+                      ref={isMenuOpen ? menuRef : null}
+                    >
+                      <button
+                        type="button"
+                        className="conv-menu-btn"
+                        aria-label={`Options for ${conv.title}`}
+                        aria-expanded={isMenuOpen}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setRenameError("");
+                          setMenuChatId((prev) =>
+                            prev === conv.id ? null : conv.id
+                          );
+                        }}
+                      >
+                        <svg
+                          width="15"
+                          height="15"
+                          viewBox="0 0 24 24"
+                          fill="currentColor"
+                          aria-hidden="true"
+                        >
+                          <circle cx="5" cy="12" r="2" />
+                          <circle cx="12" cy="12" r="2" />
+                          <circle cx="19" cy="12" r="2" />
+                        </svg>
+                      </button>
+
+                      {isMenuOpen && (
+                        <div className="conv-menu" role="menu">
+                          <button
+                            type="button"
+                            className="conv-menu-item"
+                            role="menuitem"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              startRename(conv);
+                            }}
+                          >
+                            Rename
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  </>
+                )}
+              </div>
+            );
+          })}
         </nav>
 
         <div className="sidebar-footer">

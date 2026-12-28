@@ -21,6 +21,14 @@ export function authFetch(url, options = {}) {
   return fetch(url, { ...options, headers });
 }
 
+export function renameChat(chatId, title) {
+  return authFetch(`/api/chats/${chatId}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ title }),
+  });
+}
+
 export function getErrorMessage(data, fallback) {
   if (data && typeof data.detail === "string") {
     return data.detail;
