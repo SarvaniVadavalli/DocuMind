@@ -2,7 +2,6 @@ fastapi
 uvicorn[standard]
 pymupdf
 python-multipart
-chromadb
 httpx
 python-dotenv
 pymongo
