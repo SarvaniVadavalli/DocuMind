@@ -3,6 +3,7 @@ from datetime import datetime, timedelta, timezone
 import json
 import logging
 import os
+from pathlib import Path
 import re
 from typing import Annotated, Literal
 
@@ -10,7 +11,8 @@ import httpx
 import pymupdf
 from bson import ObjectId
 from bson.errors import InvalidId
-from fastapi import Depends, FastAPI, File, Form, HTTPException, UploadFile
+from fastapi import Depends, FastAPI, File, Form, HTTPException, Request, UploadFile
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, StringConstraints
 from pymongo import ReturnDocument
 
@@ -39,6 +41,17 @@ MAX_UPLOAD_FILES = 5
 
 app = FastAPI()
 app.include_router(auth_router)
+
+
+@app.middleware("http")
+async def strip_api_prefix(request: Request, call_next):
+    path = request.scope.get("path", "")
+    if path == "/api" or path.startswith("/api/"):
+        stripped = path[4:] or "/"
+        request.scope["path"] = stripped
+        if "raw_path" in request.scope:
+            request.scope["raw_path"] = stripped.encode("utf-8")
+    return await call_next(request)
 
 
 class SearchRequest(BaseModel):
@@ -679,3 +692,8 @@ def ask(
         "sources": cited_sources,
         "conversation_id": conversation_id,
     }
+
+
+FRONTEND_DIST = Path(__file__).resolve().parent.parent.parent / "frontend" / "dist"
+if FRONTEND_DIST.is_dir():
+    app.mount("/", StaticFiles(directory=FRONTEND_DIST, html=True), name="frontend")
