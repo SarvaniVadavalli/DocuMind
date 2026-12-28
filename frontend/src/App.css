@@ -328,15 +328,18 @@ input:-webkit-autofill:focus {
 }
 
 .password-wrap input {
-  padding-right: 64px;
+  padding-right: 44px;
 }
 
 .password-toggle {
   position: absolute;
   right: 8px;
-  padding: 4px 10px;
-  font-size: 0.78rem;
-  font-weight: 500;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
   color: var(--text-muted);
   background: transparent;
   border: none;
