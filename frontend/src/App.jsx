@@ -27,6 +27,7 @@ export default function App() {
   const [theme, setTheme] = useState(() => getInitialTheme());
   const [conversations, setConversations] = useState([]);
   const [activeId, setActiveId] = useState(null);
+  const [chatFiles, setChatFiles] = useState([]);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [question, setQuestion] = useState("");
   const [messages, setMessages] = useState([]);
@@ -123,6 +124,7 @@ export default function App() {
     setProfile(null);
     setConversations([]);
     setActiveId(null);
+    setChatFiles([]);
     setSidebarOpen(false);
     setQuestion("");
     setMessages([]);
@@ -134,39 +136,63 @@ export default function App() {
     askSeqRef.current += 1;
     loadSeqRef.current += 1;
     setActiveId(null);
+    setChatFiles([]);
     setMessages([]);
     setError("");
     setLoading(false);
     setSidebarOpen(false);
   }
 
+  function handleUploaded({ conversationId, uploadedFiles }) {
+    if (conversationId && !activeId) {
+      setActiveId(conversationId);
+      refreshConversations();
+    }
+    if (uploadedFiles.length > 0) {
+      setChatFiles((prev) =>
+        Array.from(new Set([...prev, ...uploadedFiles]))
+      );
+    }
+  }
+
   async function handleSelectConversation(id) {
     askSeqRef.current += 1;
     const seq = ++loadSeqRef.current;
     setActiveId(id);
+    setChatFiles([]);
     setMessages([]);
     setError("");
     setLoading(false);
     setSidebarOpen(false);
 
     try {
-      const response = await authFetch(`/api/conversations/${id}/messages`);
-      if (response.status === 401) {
+      const [msgResp, filesResp] = await Promise.all([
+        authFetch(`/api/conversations/${id}/messages`),
+        authFetch(`/api/conversations/${id}/files`),
+      ]);
+      if (msgResp.status === 401 || filesResp.status === 401) {
         handleLogout();
         return;
       }
-      const data = await response.json().catch(() => null);
+      const msgData = await msgResp.json().catch(() => null);
+      const filesData = await filesResp.json().catch(() => null);
       if (seq !== loadSeqRef.current) return;
 
-      if (!response.ok) {
+      if (!msgResp.ok) {
         setError(
-          getErrorMessage(data, `Request failed with status ${response.status}.`)
+          getErrorMessage(
+            msgData,
+            `Request failed with status ${msgResp.status}.`
+          )
         );
         return;
       }
 
-      if (Array.isArray(data?.messages)) {
-        setMessages(data.messages);
+      if (Array.isArray(msgData?.messages)) {
+        setMessages(msgData.messages);
+      }
+      if (filesResp.ok && Array.isArray(filesData?.files)) {
+        setChatFiles(filesData.files);
       }
     } catch {
       if (seq === loadSeqRef.current) {
@@ -422,8 +448,22 @@ export default function App() {
             </div>
 
             <div className="composer-wrap">
+              {chatFiles.length > 0 && (
+                <div className="chat-files-bar" aria-label="Uploaded PDFs in this chat">
+                  {chatFiles.map((name) => (
+                    <span key={name} className="chat-file-pill">
+                      {name}
+                    </span>
+                  ))}
+                </div>
+              )}
               <form className="composer" onSubmit={handleSubmit}>
-                <Upload onUnauthorized={handleLogout} />
+                <Upload
+                  key={activeId || "new"}
+                  conversationId={activeId}
+                  onUnauthorized={handleLogout}
+                  onUploaded={handleUploaded}
+                />
                 <textarea
                   ref={textareaRef}
                   rows={1}

@@ -10,7 +10,7 @@ import httpx
 import pymupdf
 from bson import ObjectId
 from bson.errors import InvalidId
-from fastapi import Depends, FastAPI, File, HTTPException, UploadFile
+from fastapi import Depends, FastAPI, File, Form, HTTPException, UploadFile
 from pydantic import BaseModel, Field
 
 from .auth import get_current_user, router as auth_router
@@ -24,7 +24,12 @@ from .db import (
 from .llm import generate_answer
 from .query_expansion import expand_query
 from .rag import build_rag_prompt, build_rewrite_prompt, build_split_prompt
-from .vector_store import NoDocumentsError, search_chunks, store_chunks
+from .vector_store import (
+    NoDocumentsError,
+    list_chat_files,
+    search_chunks,
+    store_chunks,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -38,6 +43,7 @@ app.include_router(auth_router)
 class SearchRequest(BaseModel):
     question: str
     top_k: int | None = Field(default=None, ge=1, le=10)
+    conversation_id: str
 
 
 class HistoryMessage(BaseModel):
@@ -121,23 +127,23 @@ def get_profile(current_user: dict = Depends(get_current_user)):
     return profile
 
 
-def _process_single_upload(file: UploadFile, user_id: str) -> dict:
+def _extract_and_chunk_pdf(file: UploadFile) -> tuple[dict, list[dict] | None]:
     filename = file.filename or "unknown"
     if not file.filename or not file.filename.lower().endswith(".pdf"):
-        return {"filename": filename, "status": "error", "reason": "Only PDF files are allowed."}
+        return {"filename": filename, "status": "error", "reason": "Only PDF files are allowed."}, None
 
     contents = file.file.read(MAX_FILE_SIZE + 1)
     if len(contents) > MAX_FILE_SIZE:
-        return {"filename": filename, "status": "error", "reason": "File too large. Maximum size is 10 MB."}
+        return {"filename": filename, "status": "error", "reason": "File too large. Maximum size is 10 MB."}, None
 
     try:
         doc = pymupdf.open(stream=contents, filetype="pdf")
     except Exception:
-        return {"filename": filename, "status": "error", "reason": "Invalid or corrupt PDF file."}
+        return {"filename": filename, "status": "error", "reason": "Invalid or corrupt PDF file."}, None
 
     with doc:
         if doc.needs_pass:
-            return {"filename": filename, "status": "error", "reason": "Password-protected PDFs are not supported."}
+            return {"filename": filename, "status": "error", "reason": "Password-protected PDFs are not supported."}, None
 
         pages = []
         for index, page in enumerate(doc, start=1):
@@ -152,26 +158,21 @@ def _process_single_upload(file: UploadFile, user_id: str) -> dict:
             pages_without_text.append(page["page"])
 
     if not any(page["text"] for page in pages):
-        return {"filename": filename, "status": "error", "reason": "PDF contains no extractable text."}
+        return {"filename": filename, "status": "error", "reason": "PDF contains no extractable text."}, None
 
     chunks = chunk_pages(filename, pages)
-    try:
-        store_chunks(user_id=user_id, filename=filename, chunks=chunks)
-    except Exception:
-        logger.exception("Failed to store document chunks")
-        return {"filename": filename, "status": "error", "reason": "Failed to store document chunks."}
-
     return {
         "filename": filename,
         "status": "ok",
         "chunks_count": len(chunks),
         "pages_without_text": pages_without_text,
-    }
+    }, chunks
 
 
 @app.post("/upload")
 def upload(
     files: list[UploadFile] = File(...),
+    conversation_id: str | None = Form(default=None),
     current_user: dict = Depends(get_current_user),
 ):
     if not files:
@@ -182,8 +183,38 @@ def upload(
             detail=f"You can upload at most {MAX_UPLOAD_FILES} files at a time.",
         )
 
-    results = [_process_single_upload(file, current_user["id"]) for file in files]
-    return {"results": results}
+    if conversation_id is not None:
+        _get_user_conversation(conversation_id, current_user["id"])
+
+    extracted = [_extract_and_chunk_pdf(file) for file in files]
+    first_valid_name = next(
+        (stub["filename"] for stub, chunks in extracted if chunks is not None),
+        None,
+    )
+
+    if conversation_id is None and first_valid_name is not None:
+        conversation_id = _create_conversation(current_user["id"], first_valid_name)
+
+    results = []
+    for stub, chunks in extracted:
+        if chunks is not None and conversation_id is not None:
+            try:
+                store_chunks(
+                    user_id=current_user["id"],
+                    chat_id=conversation_id,
+                    filename=stub["filename"],
+                    chunks=chunks,
+                )
+            except Exception:
+                logger.exception("Failed to store document chunks")
+                stub = {
+                    "filename": stub["filename"],
+                    "status": "error",
+                    "reason": "Failed to store document chunks.",
+                }
+        results.append(stub)
+
+    return {"results": results, "conversation_id": conversation_id}
 
 
 def _run_search(payload: SearchRequest, user_id: str) -> tuple[str, list[dict]]:
@@ -191,9 +222,15 @@ def _run_search(payload: SearchRequest, user_id: str) -> tuple[str, list[dict]]:
     if not question:
         raise HTTPException(status_code=400, detail="Question cannot be empty.")
 
+    _get_user_conversation(payload.conversation_id, user_id)
     top_k = payload.top_k if payload.top_k is not None else _get_retrieval_top_k()
     try:
-        results = search_chunks(user_id=user_id, question=question, top_k=top_k)
+        results = search_chunks(
+            user_id=user_id,
+            chat_id=payload.conversation_id,
+            question=question,
+            top_k=top_k,
+        )
     except NoDocumentsError as exc:
         raise HTTPException(status_code=404, detail=str(exc))
     except Exception:
@@ -379,6 +416,20 @@ def conversation_messages(
     }
 
 
+@app.get("/conversations/{conversation_id}/files")
+def conversation_files(
+    conversation_id: str,
+    current_user: dict = Depends(get_current_user),
+):
+    _get_user_conversation(conversation_id, current_user["id"])
+    try:
+        files = list_chat_files(current_user["id"], conversation_id)
+    except Exception:
+        logger.exception("Failed to list conversation files")
+        raise HTTPException(status_code=500, detail="Failed to list conversation files.")
+    return {"files": files}
+
+
 @app.get("/chat/history")
 def chat_history(current_user: dict = Depends(get_current_user)):
     try:
@@ -450,6 +501,7 @@ def _get_max_distance() -> float:
 def _retrieve_for_subquestions(
     sub_questions: list[str],
     user_id: str,
+    chat_id: str,
     top_k: int,
 ) -> list[dict]:
     """Retrieve chunks for each sub-question, filter by distance, and merge without duplicates."""
@@ -457,9 +509,14 @@ def _retrieve_for_subquestions(
     per_question_results = []
     for sub_q in sub_questions:
         try:
-            chunks = search_chunks(user_id=user_id, question=sub_q, top_k=top_k)
+            chunks = search_chunks(
+                user_id=user_id,
+                chat_id=chat_id,
+                question=sub_q,
+                top_k=top_k,
+            )
         except NoDocumentsError:
-            raise HTTPException(status_code=404, detail="No documents stored yet.")
+            raise
         except Exception:
             logger.exception("Search failed")
             raise HTTPException(status_code=500, detail="Search failed.")
@@ -520,20 +577,19 @@ def ask(
         results = _retrieve_for_subquestions(
             sub_questions=sub_questions,
             user_id=current_user["id"],
+            chat_id=conversation_id,
             top_k=top_k,
         )
-    except HTTPException as exc:
-        if exc.status_code == 404:
-            refusal = "I don't know based on your documents."
-            _save_chat_turn(
-                current_user["id"], conversation_id, original_question, refusal, []
-            )
-            return {
-                "answer": refusal,
-                "sources": [],
-                "conversation_id": conversation_id,
-            }
-        raise
+    except NoDocumentsError:
+        refusal = "Upload a PDF first"
+        _save_chat_turn(
+            current_user["id"], conversation_id, original_question, refusal, []
+        )
+        return {
+            "answer": refusal,
+            "sources": [],
+            "conversation_id": conversation_id,
+        }
     if not results:
         refusal = "I don't know based on your documents."
         _save_chat_turn(

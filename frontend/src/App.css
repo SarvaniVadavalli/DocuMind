@@ -790,6 +790,22 @@ input:-webkit-autofill:focus {
   background: var(--bg);
 }
 
+.chat-files-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+
+.chat-file-pill {
+  font-size: 0.78rem;
+  font-weight: 500;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--text-muted);
+}
+
 .composer {
   position: relative;
   display: flex;

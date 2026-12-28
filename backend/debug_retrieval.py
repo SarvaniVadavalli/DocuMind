@@ -1,3 +1,5 @@
+import sys
+
 from app.db import get_users_collection
 from app.main import _get_max_distance, _get_retrieval_top_k
 from app.query_expansion import expand_query
@@ -5,6 +7,12 @@ from app.vector_store import NoDocumentsError, search_chunks
 
 
 def main() -> None:
+    if len(sys.argv) != 2 or not sys.argv[1].strip():
+        print("Error: conversation_id is required.")
+        print("Usage: python debug_retrieval.py <conversation_id>")
+        sys.exit(1)
+
+    conversation_id = sys.argv[1].strip()
     email = input("Email: ").strip().lower()
     question = input("Question: ").strip()
 
@@ -22,12 +30,18 @@ def main() -> None:
     top_k = _get_retrieval_top_k()
     max_distance = _get_max_distance()
 
-    print(f"\nExpanded query: {expanded}")
+    print(f"\nConversation ID: {conversation_id}")
+    print(f"Expanded query: {expanded}")
     print(f"RETRIEVAL_TOP_K: {top_k}")
     print(f"RETRIEVAL_MAX_DISTANCE: {max_distance if max_distance is not None else 'unset'}\n")
 
     try:
-        chunks = search_chunks(user_id=user_id, question=expanded, top_k=top_k)
+        chunks = search_chunks(
+            user_id=user_id,
+            chat_id=conversation_id,
+            question=expanded,
+            top_k=top_k,
+        )
     except NoDocumentsError as exc:
         print(str(exc))
         return

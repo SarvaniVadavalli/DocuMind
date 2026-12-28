@@ -3,7 +3,11 @@ import { authFetch, getErrorMessage } from "./api.js";
 
 const MAX_FILES = 5;
 
-export default function Upload({ onUnauthorized }) {
+export default function Upload({
+  conversationId,
+  onUnauthorized,
+  onUploaded,
+}) {
   const fileInputRef = useRef(null);
   const [loading, setLoading] = useState(false);
   const [selectedNames, setSelectedNames] = useState([]);
@@ -28,6 +32,9 @@ export default function Upload({ onUnauthorized }) {
     setResults([]);
 
     const formData = new FormData();
+    if (conversationId) {
+      formData.append("conversation_id", conversationId);
+    }
     for (const file of files) {
       formData.append("files", file);
     }
@@ -52,7 +59,17 @@ export default function Upload({ onUnauthorized }) {
         return;
       }
 
-      setResults(Array.isArray(data?.results) ? data.results : []);
+      const nextResults = Array.isArray(data?.results) ? data.results : [];
+      setResults(nextResults);
+      const uploadedFiles = nextResults
+        .filter((item) => item.status === "ok")
+        .map((item) => item.filename);
+      if (onUploaded && (data?.conversation_id || uploadedFiles.length > 0)) {
+        onUploaded({
+          conversationId: data?.conversation_id ?? null,
+          uploadedFiles,
+        });
+      }
     } catch {
       setError("Network error: could not reach the server.");
     } finally {

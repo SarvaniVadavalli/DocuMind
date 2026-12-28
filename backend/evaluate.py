@@ -1,7 +1,7 @@
 import getpass
 import json
-import time
 from pathlib import Path
+import sys
 
 import httpx
 
@@ -12,6 +12,12 @@ RESULTS_PATH = BASE_DIR / "eval_results.json"
 
 
 def main() -> None:
+    if len(sys.argv) != 2 or not sys.argv[1].strip():
+        print("Error: conversation_id is required.")
+        print("Usage: python evaluate.py <conversation_id>")
+        sys.exit(1)
+
+    conversation_id = sys.argv[1].strip()
     questions = json.loads(QUESTIONS_PATH.read_text(encoding="utf-8"))
 
     email = input("Email: ").strip()
@@ -46,7 +52,11 @@ def main() -> None:
             }
 
             try:
-                resp = client.post("/ask", headers=headers, json={"question": question})
+                resp = client.post(
+                    "/ask",
+                    headers=headers,
+                    json={"question": question, "conversation_id": conversation_id},
+                )
                 if resp.status_code != 200:
                     data = resp.json() if resp.headers.get("content-type", "").startswith("application/json") else {}
                     detail = data.get("detail", resp.text)
@@ -60,8 +70,7 @@ def main() -> None:
 
             results.append(entry)
             print(f"[{item.get('id')}] {'ERROR' if entry['error'] else 'OK'}")
-            time.sleep(15) 
-            
+
     RESULTS_PATH.write_text(json.dumps(results, indent=2), encoding="utf-8")
     print(f"Saved {len(results)} results to {RESULTS_PATH.name}")
 
